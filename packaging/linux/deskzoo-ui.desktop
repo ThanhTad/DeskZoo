@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=deskzoo
+Comment=Desktop ASCII aquarium settings
+Exec=deskzoo-ui
+Icon=deskzoo
+Categories=Settings;Graphics;
+Terminal=false

@@ -1,0 +1,91 @@
+[
+  {
+    "id": 1,
+    "name": "Cow",
+    "sprite": "~▓█▓●",
+    "roles": "TBBBE",
+    "behavior": "Walker",
+    "visual_scale": 1.4,
+    "color": 15790320,
+    "accent_color": 5592405,
+    "eye_color": 16777215,
+    "base_speed": 0.6,
+    "active_start_hour": 6,
+    "active_end_hour": 22,
+    "extra_rows": [
+      {
+        "offset": -1,
+        "glyphs": "    ^",
+        "roles": "    A"
+      },
+      {
+        "offset": 1,
+        "glyphs": " ╿ ╿ ",
+        "roles": " A A "
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "name": "Pig",
+    "sprite": "~●●●ö",
+    "roles": "TBBBE",
+    "behavior": "Walker",
+    "visual_scale": 1.1,
+    "color": 16098229,
+    "accent_color": 14251918,
+    "eye_color": 16777215,
+    "base_speed": 0.8,
+    "active_start_hour": 6,
+    "active_end_hour": 22,
+    "extra_rows": [
+      {
+        "offset": 1,
+        "glyphs": " ╵ ╵ ",
+        "roles": " A A "
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "name": "Sheep",
+    "sprite": "•@@@●",
+    "roles": "TBBBE",
+    "behavior": "Walker",
+    "visual_scale": 1.1,
+    "color": 15262938,
+    "accent_color": 7829367,
+    "eye_color": 16777215,
+    "base_speed": 0.7,
+    "active_start_hour": 6,
+    "active_end_hour": 22,
+    "extra_rows": [
+      {
+        "offset": 1,
+        "glyphs": " ╵ ╵ ",
+        "roles": " A A "
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "name": "Chicken",
+    "sprite": "<●°>",
+    "roles": "TBBE",
+    "behavior": "Walker",
+    "visual_scale": 0.8,
+    "color": 16765286,
+    "accent_color": 15087942,
+    "eye_color": 16777215,
+    "base_speed": 1.2,
+    "active_start_hour": 6,
+    "active_end_hour": 22,
+    "extra_rows": [
+      {
+        "offset": 1,
+        "glyphs": " ╵╵ ",
+        "roles": " AA "
+      }
+    ]
+  }
+]
