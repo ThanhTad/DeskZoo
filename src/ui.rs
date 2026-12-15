@@ -19,6 +19,7 @@ use std::{
 
 #[derive(Clone, Copy)]
 #[repr(usize)]
+#[allow(dead_code)]
 enum Key {
     Aquarium,
     Apps,
@@ -869,6 +870,9 @@ struct FishUi {
     confirm_apply: bool,
     /// Unsaved action edits for one image pet.
     pet_draft: Option<PetDraft>,
+    inspector_tab: usize,
+    /// Config as last saved, to tell whether there is anything to save.
+    saved_json: String,
     update_rx: Option<Receiver<UpdateEvent>>,
     update_stage: Option<UpdateStage>,
     version_rx: Option<Receiver<Result<Option<String>, String>>>,
@@ -918,6 +922,8 @@ impl FishUi {
             version_status: VersionStatus::Idle,
             confirm_apply: false,
             pet_draft: None,
+            inspector_tab: 0,
+            saved_json: String::new(),
         })
     }
 
@@ -944,61 +950,64 @@ impl FishUi {
                 .text(text("Chiều cao (px)", "Height (px)")),
         );
         save |= slider.drag_stopped() || slider.lost_focus();
-        ui.label(text("Hành động", "Actions"));
-        egui::ScrollArea::vertical()
-            .max_height(360.0)
+        egui::Grid::new("actions_table")
+            .striped(true)
+            .spacing([10.0, 6.0])
             .show(ui, |ui| {
+                for head in [
+                    text("Tên", "Name"),
+                    text("Hàng", "Row"),
+                    text("Khung", "Frames"),
+                    "FPS",
+                    text("Giây", "Sec"),
+                    text("Tần suất", "Weight"),
+                    text("Khi nào", "When"),
+                    text("Đi", "Moves"),
+                    "",
+                ] {
+                    ui.weak(head);
+                }
+                ui.end_row();
                 for (index, (label, action)) in draft.actions.iter_mut().enumerate() {
-                    ui.group(|ui| {
-                        ui.horizontal(|ui| {
-                            ui.add(egui::TextEdit::singleline(label).desired_width(90.0));
-                            ui.checkbox(&mut action.moving, text("Di chuyển", "Moving"));
-                            if ui.small_button(text("Xoá", "Remove")).clicked() {
-                                remove = Some(index);
+                    ui.add(egui::TextEdit::singleline(label).desired_width(120.0));
+                    ui.add(egui::DragValue::new(&mut action.row).range(0..=rows.saturating_sub(1)));
+                    ui.add(egui::DragValue::new(&mut action.frames).range(1..=columns));
+                    ui.add(egui::DragValue::new(&mut action.fps).range(0.5..=30.0));
+                    ui.add(egui::DragValue::new(&mut action.seconds).range(1.0..=60.0));
+                    ui.add(
+                        egui::DragValue::new(&mut action.weight)
+                            .range(0.1..=10.0)
+                            .speed(0.1),
+                    );
+                    let shown = |w: Option<&str>| match w {
+                        Some("cursor") => text("Chuột lại gần", "Cursor near"),
+                        Some("food") => text("Có thức ăn", "Food"),
+                        _ => text("Ngẫu nhiên", "Random"),
+                    };
+                    egui::ComboBox::from_id_salt(("when", index))
+                        .width(110.0)
+                        .selected_text(shown(action.when.as_deref()))
+                        .show_ui(ui, |ui| {
+                            for value in [None, Some("cursor"), Some("food")] {
+                                ui.selectable_value(
+                                    &mut action.when,
+                                    value.map(String::from),
+                                    shown(value),
+                                );
                             }
                         });
-                        egui::Grid::new(("numbers", index)).show(ui, |ui| {
-                            ui.label(text("Hàng ảnh", "Row"));
-                            ui.add(
-                                egui::DragValue::new(&mut action.row)
-                                    .range(0..=rows.saturating_sub(1)),
-                            );
-                            ui.label(text("Số khung", "Frames"));
-                            ui.add(egui::DragValue::new(&mut action.frames).range(1..=columns));
-                            ui.end_row();
-                            ui.label("FPS");
-                            ui.add(egui::DragValue::new(&mut action.fps).range(0.5..=30.0));
-                        });
-                        egui::Grid::new(("timing", index)).show(ui, |ui| {
-                            ui.label(text("Kéo dài (giây)", "Seconds"));
-                            ui.add(egui::DragValue::new(&mut action.seconds).range(1.0..=60.0));
-                            ui.end_row();
-                            ui.label(text("Độ hay gặp", "Weight"));
-                            ui.add(
-                                egui::DragValue::new(&mut action.weight)
-                                    .range(0.1..=10.0)
-                                    .speed(0.1),
-                            );
-                            let shown = |w: Option<&str>| match w {
-                                Some("cursor") => text("Khi chuột lại gần", "Cursor near"),
-                                Some("food") => text("Khi có thức ăn", "Food"),
-                                _ => text("Ngẫu nhiên", "Random"),
-                            };
-                            egui::ComboBox::from_id_salt(("when", index))
-                                .selected_text(shown(action.when.as_deref()))
-                                .show_ui(ui, |ui| {
-                                    for value in [None, Some("cursor"), Some("food")] {
-                                        ui.selectable_value(
-                                            &mut action.when,
-                                            value.map(String::from),
-                                            shown(value),
-                                        );
-                                    }
-                                });
-                        });
-                    });
+                    ui.checkbox(&mut action.moving, "");
+                    if ui
+                        .small_button("✕")
+                        .on_hover_text(text("Xoá", "Remove"))
+                        .clicked()
+                    {
+                        remove = Some(index);
+                    }
+                    ui.end_row();
                 }
             });
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
             add = ui
                 .button(text("Thêm hành động (PNG)", "Add action (PNG)"))
@@ -1108,62 +1117,75 @@ impl FishUi {
         let lang = self.config.language.as_str();
         let t = I18n(lang);
         ui.spacing_mut().item_spacing.y = 4.0;
+        let tab = self.inspector_tab;
         let species = &mut self.config.species[self.selected];
-        ui.spacing_mut().slider_width = 112.0;
+        ui.spacing_mut().slider_width = 160.0;
         egui::Grid::new("species_behavior_grid")
             .num_columns(2)
             .spacing([8.0, 5.0])
             .show(ui, |ui| {
-                form_label(ui, t.tr(Key::Name));
-                ui.add_sized([118.0, 22.0], egui::TextEdit::singleline(&mut species.name));
-                ui.end_row();
-                form_label(ui, t.tr(Key::Count));
-                ui.add(egui::DragValue::new(&mut species.count).range(0..=1000))
-                    .on_hover_text(t.tr(Key::FishLimit));
-                ui.end_row();
-                form_label(ui, t.tr(Key::Scale));
-                ui.add(egui::Slider::new(&mut species.scale, 0.5..=2.0));
-                ui.end_row();
-                form_label(ui, t.tr(Key::Speed));
-                ui.add(egui::Slider::new(&mut species.speed, 0.1..=10.0));
-                ui.end_row();
-                form_label(ui, t.tr(Key::Archetype));
-                egui::ComboBox::from_id_salt("archetype")
-                    .selected_text(archetype_name(lang, species.archetype))
-                    .show_ui(ui, |ui| {
-                        for archetype in [
-                            BehaviorArchetype::Schooling,
-                            BehaviorArchetype::GracefulCruiser,
-                            BehaviorArchetype::Territorial,
-                            BehaviorArchetype::BottomDweller,
-                            BehaviorArchetype::Walker,
-                            BehaviorArchetype::PatrolPredator,
-                        ] {
-                            ui.selectable_value(
-                                &mut species.archetype,
-                                archetype,
-                                archetype_name(lang, archetype),
-                            );
-                        }
-                    });
-                ui.end_row();
+                if tab == 0 {
+                    form_label(ui, t.tr(Key::Name));
+                    ui.add_sized([118.0, 22.0], egui::TextEdit::singleline(&mut species.name));
+                    ui.end_row();
+                    form_label(ui, t.tr(Key::Count));
+                    ui.add(egui::DragValue::new(&mut species.count).range(0..=1000))
+                        .on_hover_text(t.tr(Key::FishLimit));
+                    ui.end_row();
+                    form_label(ui, t.tr(Key::Scale));
+                    ui.add(egui::Slider::new(&mut species.scale, 0.5..=2.0));
+                    ui.end_row();
+                    form_label(ui, t.tr(Key::Speed));
+                    ui.add(egui::Slider::new(&mut species.speed, 0.1..=10.0));
+                    ui.end_row();
+                }
+                if tab == 2 {
+                    form_label(ui, t.tr(Key::Archetype));
+                    egui::ComboBox::from_id_salt("archetype")
+                        .selected_text(archetype_name(lang, species.archetype))
+                        .show_ui(ui, |ui| {
+                            for archetype in [
+                                BehaviorArchetype::Schooling,
+                                BehaviorArchetype::GracefulCruiser,
+                                BehaviorArchetype::Territorial,
+                                BehaviorArchetype::BottomDweller,
+                                BehaviorArchetype::Walker,
+                                BehaviorArchetype::PatrolPredator,
+                            ] {
+                                ui.selectable_value(
+                                    &mut species.archetype,
+                                    archetype,
+                                    archetype_name(lang, archetype),
+                                );
+                            }
+                        });
+                    ui.end_row();
+                }
             });
-        ui.label(t.tr(Key::FoodSmellRadius));
-        let radius = species
-            .food_smell_radius
-            .get_or_insert(self.config.food_smell_radius);
-        if ui.add(egui::Slider::new(radius, 1.0..=1000.0)).changed() {
-            self.sandbox.smell_hint_until = Instant::now() + Duration::from_secs(2);
+        if tab == 2 {
+            ui.label(t.tr(Key::FoodSmellRadius));
+            let radius = species
+                .food_smell_radius
+                .get_or_insert(self.config.food_smell_radius);
+            if ui.add(egui::Slider::new(radius, 1.0..=1000.0)).changed() {
+                self.sandbox.smell_hint_until = Instant::now() + Duration::from_secs(2);
+            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(t.tr(Key::ActiveFrom));
+                ui.add(egui::DragValue::new(&mut species.active_hours[0]).range(0..=23));
+                ui.label(t.tr(Key::ActiveTo));
+                ui.add(egui::DragValue::new(&mut species.active_hours[1]).range(0..=23));
+            });
         }
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            ui.label(t.tr(Key::ActiveFrom));
-            ui.add(egui::DragValue::new(&mut species.active_hours[0]).range(0..=23));
-            ui.label(t.tr(Key::ActiveTo));
-            ui.add(egui::DragValue::new(&mut species.active_hours[1]).range(0..=23));
-        });
-        ui.separator();
-        ui.heading(t.tr(Key::Appearance));
+        if tab != 1 {
+            return;
+        }
+        if deskzoo::core::pack::get(species.pet_key()).is_some() {
+            let name = species.pet_key().to_string();
+            self.pet_actions(ui, &name);
+            return;
+        }
         let (rect, _) = ui.allocate_exact_size(
             egui::vec2(ui.available_width(), 105.0),
             egui::Sense::hover(),
@@ -1188,12 +1210,6 @@ impl FishUi {
         };
         let runtime = species.to_runtime(self.selected);
         paint_preview_fish(&painter, rect.min, pose, species, &runtime, 2.5);
-        // Glyphs and colors do nothing for image pets; edit their actions instead.
-        if deskzoo::core::pack::get(species.pet_key()).is_some() {
-            let name = species.pet_key().to_string();
-            self.pet_actions(ui, &name);
-            return;
-        }
         ui.columns(4, |columns| {
             appearance_column(
                 &mut columns[0],
@@ -1337,17 +1353,48 @@ impl FishUi {
         if self.config.species.is_empty() {
             return;
         }
-        egui::SidePanel::left("inspector")
-            .exact_width(330.0)
-            .resizable(false)
-            .show_inside(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("species_controls_scroll")
-                    .show(ui, |ui| self.aquarium_controls(ui));
-            });
-        if !self.config.species.is_empty() {
-            egui::CentralPanel::default().show_inside(ui, |ui| self.aquarium_preview(ui));
-        }
+        egui::CentralPanel::default().show_inside(ui, |ui| {
+            egui::TopBottomPanel::top("stage")
+                .exact_height(300.0)
+                .frame(egui::Frame::NONE)
+                .show_inside(ui, |ui| self.aquarium_preview(ui));
+            ui.add_space(4.0);
+            self.inspector_tabs(ui);
+            egui::ScrollArea::vertical()
+                .id_salt("species_controls_scroll")
+                .auto_shrink([false, false])
+                .show(ui, |ui| self.aquarium_controls(ui));
+        });
+    }
+
+    fn inspector_tabs(&mut self, ui: &mut egui::Ui) {
+        let vi = self.config.language == "vi";
+        let image = self
+            .config
+            .species
+            .get(self.selected)
+            .is_some_and(|s| deskzoo::core::pack::get(s.pet_key()).is_some());
+        let names = [
+            if vi { "Chung" } else { "General" },
+            match (image, vi) {
+                (true, true) => "Hành động",
+                (true, false) => "Actions",
+                (false, true) => "Ngoại hình",
+                (false, false) => "Look",
+            },
+            if vi { "Hành vi" } else { "Behavior" },
+        ];
+        ui.horizontal(|ui| {
+            for (index, name) in names.iter().enumerate() {
+                if ui
+                    .selectable_label(self.inspector_tab == index, *name)
+                    .clicked()
+                {
+                    self.inspector_tab = index;
+                }
+            }
+        });
+        ui.separator();
     }
 
     fn add_character_species(&mut self) {
@@ -1732,6 +1779,7 @@ impl FishUi {
         }
         config::save_atomic(&self.path, &self.config)?;
         self.status = Some(Status::Saved);
+        self.saved_json = serde_json::to_string(&self.config).unwrap_or_default();
         Ok(())
     }
 
@@ -1805,6 +1853,13 @@ fn mode_combo(ui: &mut egui::Ui, lang: &str, class: &str, mode: &mut WindowMode)
 
 impl eframe::App for FishUi {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.saved_json.is_empty() {
+            self.saved_json = serde_json::to_string(&self.config).unwrap_or_default();
+        }
+        let dirty = serde_json::to_string(&self.config).is_ok_and(|now| now != self.saved_json);
+        if dirty && matches!(self.status, Some(Status::Saved)) {
+            self.status = None;
+        }
         let mut events = Vec::new();
         let mut disconnected = false;
         if let Some(receiver) = &self.update_rx {
@@ -1965,7 +2020,10 @@ impl eframe::App for FishUi {
                 let t = I18n(&language);
                 let (fill, ink) = (ui.visuals().text_color(), ui.visuals().panel_fill);
                 let save = egui::RichText::new(t.tr(Key::SaveApply)).color(ink);
-                if ui.add(egui::Button::new(save).fill(fill)).clicked() {
+                if ui
+                    .add_enabled(dirty, egui::Button::new(save).fill(fill))
+                    .clicked()
+                {
                     self.confirm_apply = true;
                 }
                 if ui.button(t.tr(Key::Reset)).clicked() {
@@ -1975,6 +2033,8 @@ impl eframe::App for FishUi {
                             self.selected = self
                                 .selected
                                 .min(self.config.species.len().saturating_sub(1));
+                            self.saved_json =
+                                serde_json::to_string(&self.config).unwrap_or_default();
                             self.sandbox.reset();
                             self.status = None;
                         }
@@ -2008,7 +2068,14 @@ impl eframe::App for FishUi {
                     ui.add(egui::Label::new(egui::RichText::new(&message).color(color)).truncate())
                         .on_hover_text(&message);
                 } else {
-                    ui.label(I18n(&self.config.language).tr(Key::Unsaved));
+                    if dirty {
+                        let vi = self.config.language == "vi";
+                        ui.label(if vi {
+                            "Có thay đổi chưa lưu"
+                        } else {
+                            "Unsaved changes"
+                        });
+                    }
                 }
             });
             ui.add_space(4.0);
