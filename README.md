@@ -2,54 +2,69 @@
 
 <h1 align="center">DeskZoo</h1>
 
-<p align="center">Thú cưng sống trên desktop của bạn. Tự vẽ, tự thêm.<br>
-<em>A desktop pet overlay for Windows and Linux X11, with your own sprites.</em></p>
+<p align="center">English · <a href="README.vi.md">Tiếng Việt</a></p>
 
-DeskZoo là bản fork của [Khoai Fish](https://github.com/khoai-tay-lab/khoai-fish), giấy phép [MIT](LICENSE). App viết bằng Rust, chạy dưới dạng lớp phủ trong suốt. Cài mới sẽ **chưa có con nào**, bạn tự thêm.
+<p align="center">Little animals that live on your desktop. Draw them, add them, edit them.</p>
 
-## Tính năng
+DeskZoo is a desktop pet overlay for Windows and Linux (X11). Animals walk along the bottom of your screen on a transparent layer, react to your cursor and to food, and can be made from any PNG sprite sheet you add yourself. A fresh install starts empty.
 
-- Thêm thú từ một ảnh PNG, mỗi hàng là một hành động (**hình ảnh hiện chỉ hiển thị trên Windows**).
-- Sửa hành động, tốc độ khung, chiều cao hiển thị ngay trong cửa sổ cài đặt.
-- Phản ứng với chuột và thức ăn, sống theo folder và cửa sổ đang mở.
-- Thú ghép từ ký tự cho ai không muốn vẽ, và ba kiểu có sẵn trong mã nguồn: cá, trang trại, thú cưng.
+It is a fork of [Khoai Fish](https://github.com/khoai-tay-lab/khoai-fish) and is released under the [MIT license](LICENSE).
 
-## Chạy
+<p align="center"><img src="docs/settings.png" width="720" alt="DeskZoo settings window"></p>
 
-Build từ mã nguồn (cần Rust bản stable mới):
+## Features
+
+- **Bring your own sprites.** Add a pet from a PNG sheet where each row is one action. Image pets are drawn on Windows only for now.
+- **Edit actions in the app.** Change speed, duration, frequency and triggers, add a new action from a one-row PNG, and set the on-screen height.
+- **Reacts to its surroundings.** Pets respond to the cursor and to food you drop, and interact with open folders and windows.
+- **Character pets.** Prefer not to draw? Build an animal from text glyphs and colors in the settings window. Fish, farm and pet presets are included.
+- **Small.** One native Rust binary. Measured on a Windows machine at roughly 10 MB of RAM with a few pets running.
+
+## Getting started
+
+Build from source (stable Rust toolchain):
 
 ```sh
 cargo build --release
 ```
 
-File chạy nằm trong `target/release/`:
+The binaries are in `target/release/`:
 
-- `deskzoo-ui`: cửa sổ cài đặt (tiếng Việt và tiếng Anh).
-- `deskzoo --daemon`: chạy thú trên màn hình.
+| Binary | What it does |
+|---|---|
+| `deskzoo-ui` | Settings window (English and Vietnamese) |
+| `deskzoo --daemon` | Runs the animals on your desktop |
 
-Trên Ubuntu/Debian cần thêm:
+On Ubuntu or Debian, install these first:
 
 ```sh
 sudo apt-get install -y libx11-dev libxrender-dev libxfixes-dev libgtk-3-dev \
   libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev
 ```
 
-Linux yêu cầu phiên **X11** có compositor. Wayland và XWayland không được hỗ trợ.
+Linux needs an **X11** session with a compositor. Wayland and XWayland are not supported.
 
-## Thêm thú từ ảnh
+Packaged installers are built by the Release workflow. Check the Releases page for the latest one.
 
-1. Chuẩn bị PNG nền trong suốt, con vật quay mặt sang **phải**, chân chạm đáy khung.
-2. Xếp mỗi hành động trên một hàng, các khung đều nhau từ trái sang.
-3. Đặt tên theo cỡ khung, ví dụ `meo_16x12.png`. Không ghi cỡ thì khung được coi là hình vuông.
-4. Trong `deskzoo-ui`, bấm **Thêm thú (PNG)**, rồi **Lưu & Áp dụng**.
+## Add your own pet
 
-Ba hàng đầu được đặt tên `walk`, `sit`, `sleep`, các hàng sau là `action3`, `action4`… Muốn thử ngay thì dùng [`meomau_16x12.png`](meomau_16x12.png).
+1. Draw a sprite sheet: transparent PNG, the animal **facing right**, feet touching the bottom of each frame.
+2. Put each action on its own row, with equal-size frames left to right.
+3. Name the file with its frame size, for example `cat_16x12.png`. Without a size, frames are assumed to be square.
+4. In `deskzoo-ui`, click **Add pet (PNG)**, then **Save & Apply**.
 
-Giới hạn: khung tối đa 128×128 px, cả tấm tối đa 2048×2048 px.
+The first three rows are named `walk`, `sit` and `sleep`. Later rows are named `action3`, `action4` and so on, and you can rename them in the **Actions** tab.
 
-### Hành động
+Limits: frames up to 128×128 px, whole sheet up to 2048×2048 px.
 
-Mỗi thú có một file `pets/<tên thư mục>/pet.json` cạnh file cấu hình:
+Two ready-made sheets are in [`assets/examples`](assets/examples):
+
+- [`cat_16x12.png`](assets/examples/cat_16x12.png): walk, sit, sleep.
+- [`cat5_16x12.png`](assets/examples/cat5_16x12.png): the same plus eat and run, to try custom actions.
+
+### Actions
+
+Each pet is a folder `pets/<name>/` next to the config file, containing `sheet.png` and `pet.json`. You can edit actions in the app or by hand:
 
 ```json
 {
@@ -64,39 +79,46 @@ Mỗi thú có một file `pets/<tên thư mục>/pet.json` cạnh file cấu h�
 }
 ```
 
-| Trường | Ý nghĩa |
+| Field | Meaning |
 |---|---|
-| `row`, `frames`, `fps` | Hàng trong ảnh, số khung, tốc độ |
-| `moving` | Con vật vẫn di chuyển khi làm hành động này |
-| `weight`, `seconds` | Thời gian mỗi vòng là `weight × seconds` |
-| `when` | `cursor` hoặc `food`; bỏ trống thì chạy theo lịch |
-| `height` | Chiều cao trên màn hình (px); bỏ trống thì tự chọn |
+| `row`, `frames`, `fps` | Row in the sheet, number of frames, playback speed |
+| `moving` | The pet keeps walking during this action |
+| `weight`, `seconds` | Each turn of the idle cycle lasts `weight × seconds` |
+| `when` | `cursor` or `food` to play only on that event; omit it for the normal cycle |
+| `height` | On-screen height in px at size 1.0; chosen automatically if omitted |
+| `faces_left` | Set to `true` if your art faces left |
 
-Thêm hành động bằng ảnh một hàng qua nút **Thêm hành động (PNG)**. Đổi tên thú trong UI không làm mất hình.
+Only one action runs per event, so give each event a single action. Renaming a pet in the app does not break its link to the sheet.
 
-## Dữ liệu
+## Where files live
 
 | | Windows | Linux |
 |---|---|---|
-| Cấu hình và thú | `%APPDATA%\deskzoo\` | `~/.config/deskzoo/` |
-| Trạng thái | `%LOCALAPPDATA%\deskzoo\state.json` | `~/.local/state/deskzoo/state.json` |
+| Config and pets | `%APPDATA%\deskzoo\` | `~/.config/deskzoo/` |
+| State | `%LOCALAPPDATA%\deskzoo\state.json` | `~/.local/state/deskzoo/state.json` |
 
-## Tuỳ chọn dòng lệnh
+## Command line
 
 ```sh
 deskzoo --daemon [--config PATH] [--species PATH] [--debug-windows]
 ```
 
-`--species` nạp danh sách loài từ file (ví dụ `assets/themes/farm.json`) và **bỏ qua** danh sách trong cửa sổ cài đặt.
+`--species` loads the animals from a file, for example `assets/themes/farm.json`, and **ignores** the list in the settings window.
 
-## Chưa có
+## Not done yet
 
-- Hình ảnh thú trên lớp phủ Linux.
-- Sự kiện ngoài chuột và thức ăn.
-- Tự cập nhật (đã tắt).
+- Image pets on the Linux overlay.
+- Triggers other than cursor and food.
+- Auto-update is disabled, because DeskZoo does not publish its own update feed yet.
 
-## Phát triển
+## Development
 
 ```sh
 cargo test
 ```
+
+GitHub Actions runs tests and builds on Linux and Windows for every push to `main`.
+
+## Credits
+
+Based on [Khoai Fish](https://github.com/khoai-tay-lab/khoai-fish) by khoai-tay-lab, MIT licensed.

@@ -2,7 +2,7 @@
 name = "deskzoo"
 version = "0.2.2"
 edition = "2021"
-description = "Desktop ASCII aquarium for Linux and Windows"
+description = "Desktop pets for Windows and Linux X11, with your own sprites"
 license = "MIT"
 
 [package.metadata.deb]
