@@ -11,13 +11,8 @@ pub enum Edge {
     Bottom,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Taskbar {
-    pub edge: Edge,
-    /// Height (bottom/top) or width (left/right) of the bar.
-    pub thickness: i32,
-    pub autohide: bool,
-}
+/// Anything covering less than this many pixels is ignored.
+const MIN_COVER: i32 = 6;
 
 /// Removes `amount` pixels from one side, always keeping a sliver of area.
 pub fn inset(rect: Rect, edge: Edge, amount: i32) -> Rect {
@@ -50,27 +45,13 @@ pub fn inset(rect: Rect, edge: Edge, amount: i32) -> Rect {
     }
 }
 
-/// The walkable area. Windows already leaves out a taskbar that stays visible,
-/// but ignores one that auto-hides, so that one is cut out here.
-pub fn swim_rect(monitor: Rect, work: Rect, taskbar: Option<Taskbar>) -> Rect {
-    let left = work.x.max(monitor.x);
-    let top = work.y.max(monitor.y);
-    let right = (work.x + work.w).min(monitor.x + monitor.w);
-    let bottom = (work.y + work.h).min(monitor.y + monitor.h);
-    let area = if right > left && bottom > top {
-        Rect {
-            x: left,
-            y: top,
-            w: right - left,
-            h: bottom - top,
-        }
-    } else {
-        monitor
-    };
-    match taskbar {
-        Some(bar) if bar.autohide => inset(area, bar.edge, bar.thickness),
-        _ => area,
-    }
+/// The walkable area: the whole monitor, minus whatever the taskbar and its
+/// popups cover right now. Each obstacle is the edge it sits against and its
+/// current on-screen rectangle, so a hiding taskbar frees the space again.
+pub fn swim_rect(monitor: Rect, obstacles: &[(Edge, Rect)]) -> Rect {
+    obstacles.iter().fold(monitor, |area, (edge, rect)| {
+        clear_popup(area, *edge, *rect)
+    })
 }
 
 /// Moves the taskbar-side edge of `swim` so it stops at `popup`, a window that
@@ -86,7 +67,8 @@ pub fn clear_popup(swim: Rect, edge: Edge, popup: Rect) -> Rect {
         Edge::Bottom | Edge::Top => swim.h * 6 / 10,
         Edge::Left | Edge::Right => swim.w * 6 / 10,
     };
-    if amount <= 0 {
+    // A few pixels is the sliver a hidden auto-hide taskbar leaves behind.
+    if amount <= MIN_COVER {
         swim
     } else {
         inset(swim, edge, amount.min(limit))
@@ -104,132 +86,143 @@ mod tests {
         h: 1080,
     };
 
-    fn bar(edge: Edge, autohide: bool) -> Option<Taskbar> {
-        Some(Taskbar {
-            edge,
-            thickness: 52,
-            autohide,
-        })
+    #[test]
+    fn no_obstacle_means_the_whole_monitor() {
+        assert_eq!(swim_rect(MONITOR, &[]), MONITOR);
     }
 
     #[test]
-    fn visible_taskbar_on_any_edge_is_left_out_via_the_work_area() {
-        let work = Rect {
-            x: 64,
-            y: 0,
-            w: 1856,
-            h: 1080,
-        };
-        assert_eq!(swim_rect(MONITOR, work, bar(Edge::Left, false)), work);
-        let work = Rect {
-            x: 0,
-            y: 40,
-            w: 1920,
-            h: 1040,
-        };
-        assert_eq!(swim_rect(MONITOR, work, bar(Edge::Top, false)), work);
+    fn a_visible_taskbar_pushes_the_edge_it_sits_on() {
+        let cases = [
+            (
+                Edge::Bottom,
+                Rect {
+                    x: 0,
+                    y: 1028,
+                    w: 1920,
+                    h: 52,
+                },
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 1920,
+                    h: 1028,
+                },
+            ),
+            (
+                Edge::Top,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 1920,
+                    h: 52,
+                },
+                Rect {
+                    x: 0,
+                    y: 52,
+                    w: 1920,
+                    h: 1028,
+                },
+            ),
+            (
+                Edge::Left,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 64,
+                    h: 1080,
+                },
+                Rect {
+                    x: 64,
+                    y: 0,
+                    w: 1856,
+                    h: 1080,
+                },
+            ),
+            (
+                Edge::Right,
+                Rect {
+                    x: 1856,
+                    y: 0,
+                    w: 64,
+                    h: 1080,
+                },
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 1856,
+                    h: 1080,
+                },
+            ),
+        ];
+        for (edge, taskbar, expected) in cases {
+            assert_eq!(swim_rect(MONITOR, &[(edge, taskbar)]), expected, "{edge:?}");
+        }
     }
 
     #[test]
-    fn hidden_taskbar_is_cut_out_on_its_own_edge() {
-        let r = swim_rect(MONITOR, MONITOR, bar(Edge::Bottom, true));
-        assert_eq!(
-            r,
+    fn a_hidden_taskbar_gives_the_space_back_and_sliding_in_pushes_gradually() {
+        let at = |y| {
+            (
+                Edge::Bottom,
+                Rect {
+                    x: 0,
+                    y,
+                    w: 1920,
+                    h: 52,
+                },
+            )
+        };
+        assert_eq!(swim_rect(MONITOR, &[at(1078)]), MONITOR, "2 px sliver");
+        assert_eq!(swim_rect(MONITOR, &[at(1100)]), MONITOR, "fully off screen");
+        assert_eq!(swim_rect(MONITOR, &[at(1060)]).h, 1060, "half way in");
+        assert_eq!(swim_rect(MONITOR, &[at(1028)]).h, 1028, "fully in");
+    }
+
+    #[test]
+    fn popup_stacks_on_top_of_the_taskbar_and_is_capped() {
+        let bar = (
+            Edge::Bottom,
             Rect {
                 x: 0,
-                y: 0,
+                y: 1028,
                 w: 1920,
-                h: 1028
-            }
+                h: 52,
+            },
         );
-        let r = swim_rect(MONITOR, MONITOR, bar(Edge::Left, true));
-        assert_eq!(
-            r,
+        let popup = (
+            Edge::Bottom,
             Rect {
-                x: 52,
-                y: 0,
-                w: 1868,
-                h: 1080
-            }
+                x: 600,
+                y: 800,
+                w: 300,
+                h: 228,
+            },
         );
-        let r = swim_rect(MONITOR, MONITOR, bar(Edge::Right, true));
-        assert_eq!(
-            r,
+        assert_eq!(swim_rect(MONITOR, &[bar, popup]).h, 800);
+        let tall = (
+            Edge::Bottom,
+            Rect {
+                x: 600,
+                y: 0,
+                w: 300,
+                h: 1028,
+            },
+        );
+        assert_eq!(swim_rect(MONITOR, &[tall]).h, 1080 - 648);
+        let low = (
+            Edge::Bottom,
             Rect {
                 x: 0,
-                y: 0,
-                w: 1868,
-                h: 1080
-            }
+                y: 1040,
+                w: 300,
+                h: 40,
+            },
         );
-        let r = swim_rect(MONITOR, MONITOR, bar(Edge::Top, true));
         assert_eq!(
-            r,
-            Rect {
-                x: 0,
-                y: 52,
-                w: 1920,
-                h: 1028
-            }
-        );
-    }
-
-    #[test]
-    fn bad_work_area_falls_back_to_the_monitor() {
-        let off = Rect {
-            x: 5000,
-            y: 5000,
-            w: 10,
-            h: 10,
-        };
-        assert_eq!(swim_rect(MONITOR, off, None), MONITOR);
-    }
-
-    #[test]
-    fn popup_raises_the_floor_to_its_top_and_never_past_sixty_percent() {
-        let swim = Rect {
-            x: 0,
-            y: 0,
-            w: 1920,
-            h: 1028,
-        };
-        let popup = Rect {
-            x: 600,
-            y: 800,
-            w: 300,
-            h: 228,
-        };
-        assert_eq!(clear_popup(swim, Edge::Bottom, popup).h, 800);
-        let tall = Rect {
-            x: 600,
-            y: 0,
-            w: 300,
-            h: 1028,
-        };
-        assert_eq!(clear_popup(swim, Edge::Bottom, tall).h, 1028 - 616);
-        let beside = Rect {
-            x: 0,
-            y: 1040,
-            w: 300,
-            h: 40,
-        };
-        assert_eq!(
-            clear_popup(swim, Edge::Bottom, beside),
-            swim,
+            swim_rect(MONITOR, &[bar, low]).h,
+            1028,
             "below the floor: no change"
         );
-        let left = Rect {
-            x: 52,
-            y: 300,
-            w: 260,
-            h: 200,
-        };
-        let swim_left = Rect {
-            x: 52,
-            y: 0,
-            w: 1868,
-            h: 1080,
-        };
-        assert_eq!(clear_popup(swim_left, Edge::Left, left).x, 312);
     }
 }

@@ -1,6 +1,6 @@
 use super::*;
 use crate::core::damage::Damage;
-use crate::core::layout::{clear_popup, swim_rect, Edge, Taskbar};
+use crate::core::layout::{swim_rect, Edge};
 use crate::core::pack;
 use crate::core::pixel;
 use crate::core::types::BehaviorArchetype;
@@ -357,39 +357,41 @@ pub fn virtual_bounds() -> Rect {
     }
 }
 
-/// The primary taskbar, if there is one: its edge, thickness and auto-hide flag.
-fn taskbar() -> Option<Taskbar> {
+/// Which edge of the primary monitor the taskbar sits on.
+fn taskbar_edge() -> Edge {
     use windows_sys::Win32::UI::Shell::{
-        SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETSTATE, ABM_GETTASKBARPOS,
-        ABS_AUTOHIDE, APPBARDATA,
+        SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETTASKBARPOS, APPBARDATA,
     };
     unsafe {
         let mut data: APPBARDATA = zeroed();
         data.cbSize = size_of::<APPBARDATA>() as u32;
-        let autohide = SHAppBarMessage(ABM_GETSTATE, &mut data) as u32 & ABS_AUTOHIDE != 0;
         if SHAppBarMessage(ABM_GETTASKBARPOS, &mut data) == 0 {
+            return Edge::Bottom;
+        }
+        match data.uEdge {
+            ABE_LEFT => Edge::Left,
+            ABE_RIGHT => Edge::Right,
+            ABE_TOP => Edge::Top,
+            ABE_BOTTOM => Edge::Bottom,
+            _ => Edge::Bottom,
+        }
+    }
+}
+
+/// Where the taskbar is on screen right now. An auto-hide taskbar slides
+/// mostly off screen when hidden, and this follows it.
+fn taskbar_rect() -> Option<Rect> {
+    let name: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+    unsafe {
+        let hwnd = FindWindowW(name.as_ptr(), null());
+        if hwnd.is_null() {
             return None;
         }
-        let (edge, measured) = match data.uEdge {
-            ABE_LEFT => (Edge::Left, data.rc.right - data.rc.left),
-            ABE_RIGHT => (Edge::Right, data.rc.right - data.rc.left),
-            ABE_TOP => (Edge::Top, data.rc.bottom - data.rc.top),
-            ABE_BOTTOM => (Edge::Bottom, data.rc.bottom - data.rc.top),
-            _ => return None,
-        };
-        // A hidden bar may report a sliver; use the usual size, scaled for
-        // display zoom, plus a small margin.
-        let scale = windows_sys::Win32::UI::HiDpi::GetDpiForSystem() as i32;
-        let thickness = if autohide {
-            measured.max(48 * scale / 96) + 4
-        } else {
-            measured
-        };
-        Some(Taskbar {
-            edge,
-            thickness,
-            autohide,
-        })
+        let mut rect: RECT = zeroed();
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            return None;
+        }
+        rect_from_win32(rect)
     }
 }
 
@@ -400,7 +402,7 @@ const TASKBAR_POPUP_CLASSES: [&str; 3] = [
     "NotifyIconOverflowWindow",
 ];
 
-fn primary_monitor_rects() -> Result<(Rect, Rect, Edge)> {
+fn primary_monitor_rects() -> Result<(Rect, Edge)> {
     unsafe {
         let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
         if monitor.is_null() {
@@ -412,10 +414,7 @@ fn primary_monitor_rects() -> Result<(Rect, Rect, Edge)> {
             return Err(last_error());
         }
         let bounds = rect_from_win32(info.rcMonitor).ok_or("Invalid monitor dimensions")?;
-        let work = rect_from_win32(info.rcWork).unwrap_or(bounds);
-        let bar = taskbar();
-        let edge = bar.map_or(Edge::Bottom, |bar| bar.edge);
-        Ok((bounds, swim_rect(bounds, work, bar), edge))
+        Ok((bounds, taskbar_edge()))
     }
 }
 
@@ -567,7 +566,6 @@ impl Drop for Dib {
 pub struct WindowsOverlay {
     hwnd: HWND,
     bounds: Rect,
-    swim_bounds: Rect,
     taskbar_edge: Edge,
     /// Rectangle of a taskbar popup currently on screen, if any.
     popup: Option<Rect>,
@@ -592,7 +590,7 @@ pub struct WindowsOverlay {
 impl WindowsOverlay {
     pub fn new() -> Result<Self> {
         unsafe {
-            let (bounds, swim_bounds, taskbar_edge) = primary_monitor_rects()?;
+            let (bounds, edge) = primary_monitor_rects()?;
             let frame = Dib::new(bounds.w, bounds.h)?;
             let mask = Dib::new(MASK_SIZE, MASK_SIZE)?;
             let name = wide(OVERLAY_CLASS);
@@ -635,8 +633,7 @@ impl WindowsOverlay {
             Ok(Self {
                 hwnd,
                 bounds,
-                swim_bounds,
-                taskbar_edge,
+                taskbar_edge: edge,
                 popup: None,
                 frame,
                 mask,
@@ -702,11 +699,17 @@ impl WindowsOverlay {
         &self.stacking
     }
 
+    /// Walkable area: the whole monitor minus what the taskbar and its popups
+    /// cover at this moment.
     pub fn desktop_work_rect(&self) -> Rect {
-        match self.popup {
-            Some(popup) => clear_popup(self.swim_bounds, self.taskbar_edge, popup),
-            None => self.swim_bounds,
+        let mut obstacles = Vec::with_capacity(2);
+        if let Some(bar) = taskbar_rect() {
+            obstacles.push((self.taskbar_edge, bar));
         }
+        if let Some(popup) = self.popup {
+            obstacles.push((self.taskbar_edge, popup));
+        }
+        swim_rect(self.bounds, &obstacles)
     }
 
     pub fn set_debug_windows(&mut self, enabled: bool) {
@@ -1113,7 +1116,7 @@ impl OverlayRenderer for WindowsOverlay {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            let (bounds, swim_bounds, taskbar_edge) = primary_monitor_rects()?;
+            let (bounds, edge) = primary_monitor_rects()?;
             if bounds != self.bounds {
                 let frame = Dib::new(bounds.w, bounds.h)?;
                 if MoveWindow(self.hwnd, bounds.x, bounds.y, bounds.w, bounds.h, 0) == 0 {
@@ -1124,8 +1127,7 @@ impl OverlayRenderer for WindowsOverlay {
                 self.damage = Damage::default();
                 self.present_all = true;
             }
-            self.swim_bounds = swim_bounds;
-            self.taskbar_edge = taskbar_edge;
+            self.taskbar_edge = edge;
             let mut point = POINT { x: 0, y: 0 };
             if GetCursorPos(&mut point) == 0 {
                 return Err(last_error());

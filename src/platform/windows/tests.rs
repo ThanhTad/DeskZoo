@@ -1,24 +1,6 @@
 use super::*;
 
 #[test]
-fn swim_area_follows_the_work_area_on_every_taskbar_edge() {
-    let monitor = Rect {
-        x: 0,
-        y: 0,
-        w: 1920,
-        h: 1080,
-    };
-    let work = Rect {
-        x: 48,
-        y: 32,
-        w: 1824,
-        h: 1008,
-    };
-    assert_eq!(swim_rect(monitor, work, None), work);
-    assert_eq!(swim_rect(monitor, monitor, None), monitor);
-}
-
-#[test]
 fn shell_icons_precede_disk_checks_and_app_shortcuts_are_excluded() {
     let desktop = std::env::temp_dir().join(format!(
         "deskzoo-windows-icons-{}-{:?}",
