@@ -6,7 +6,7 @@
 
 <p align="center">Little animals that live on your desktop. Draw them, add them, edit them.</p>
 
-DeskZoo is a desktop pet overlay for Windows and Linux (X11). Animals walk along the bottom of your screen on a transparent layer, react to your cursor and to food, and can be made from any PNG sprite sheet you add yourself. A fresh install starts empty.
+DeskZoo is a desktop pet overlay for Windows and Linux (X11). Animals roam your whole screen on a transparent layer, react to your cursor and to food, and can be made from any PNG sprite sheet you add yourself. A fresh install starts empty.
 
 It is a fork of [Khoai Fish](https://github.com/khoai-tay-lab/khoai-fish) and is released under the [MIT license](LICENSE).
 

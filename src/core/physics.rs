@@ -431,12 +431,6 @@ pub fn steer(
     } else {
         (0., 0., false)
     };
-    // Gravity holds a walker on the floor, except while it is travelling to or
-    // from a window or folder, which may sit above the floor.
-    if species.behavior == BehaviorArchetype::Walker && f.habitat_goal == HabitatGoal::Stay {
-        // Pull firmly to the floor and damp vertical drift.
-        ay += ((bounds.y + bounds.h - 24) as f32 - f.screen_y) * 4.0 - f.vy * 3.0;
-    }
     let target = (f.habitat_goal == HabitatGoal::Stay)
         .then(|| {
             neighbors
@@ -564,6 +558,23 @@ pub fn steer(
     f.screen_y += f.vy * dt;
     update_facing(f);
 }
+/// Like [`contain`], but for sprites drawn above and below their anchor point
+/// (walkers): keeps the head and feet on screen too.
+pub fn contain_sprite(f: &mut Fish, r: Rect, sprite: bool) {
+    if sprite {
+        contain(
+            f,
+            Rect {
+                y: r.y + 40,
+                h: (r.h - 64).max(1),
+                ..r
+            },
+        );
+    } else {
+        contain(f, r);
+    }
+}
+
 pub fn contain(f: &mut Fish, r: Rect) {
     // Tank boundaries use screen-space anchors so overlapping pools stay connected.
     let left = r.x as f32;

@@ -2317,7 +2317,7 @@ fn sitting_pets_ignore_food_and_walking_pets_do_not() {
 }
 
 #[test]
-fn walkers_start_spread_along_the_floor() {
+fn walkers_start_spread_over_the_whole_screen() {
     let mut app: crate::core::config::AppConfig = Default::default();
     app.species.truncate(1);
     app.species[0].archetype = BehaviorArchetype::Walker;
@@ -2335,7 +2335,13 @@ fn walkers_start_spread_along_the_floor() {
     let spread =
         xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min);
     assert!(spread > 800.0, "walkers clumped: spread {spread}");
-    assert!(world.fish.iter().all(|f| f.screen_y == 876.0));
+    let ys: Vec<f32> = world.fish.iter().map(|f| f.screen_y).collect();
+    let height =
+        ys.iter().cloned().fold(f32::MIN, f32::max) - ys.iter().cloned().fold(f32::MAX, f32::min);
+    assert!(
+        height > 400.0,
+        "walkers should use the whole screen, not one row: {height}"
+    );
 }
 
 #[test]
@@ -2454,6 +2460,7 @@ fn animals_slide_out_of_a_popup_and_are_not_let_back_in() {
         World::new_with_counts(config, species, &counts, "/Desktop".into(), monitor).unwrap();
     for (i, fish) in world.fish.iter_mut().enumerate() {
         fish.screen_x = 800.0 + i as f32 * 40.0; // all inside the block's span
+        fish.screen_y = 900.0; // level with the block
     }
     let block = Rect {
         x: 700,
@@ -2476,4 +2483,41 @@ fn animals_slide_out_of_a_popup_and_are_not_let_back_in() {
         let inside = fish.screen_x > 700.0 - 39.0 && fish.screen_x < 1300.0 + 39.0;
         assert!(!inside, "still inside the block at x={}", fish.screen_x);
     }
+}
+
+#[test]
+fn walkers_roam_in_two_dimensions_without_leaving_the_screen() {
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(1);
+    app.species[0].archetype = BehaviorArchetype::Walker;
+    app.species[0].count = 10;
+    let (config, species, counts) = app.runtime();
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        w: 1600,
+        h: 900,
+    };
+    let mut world =
+        World::new_with_counts(config, species, &counts, "/Desktop".into(), bounds).unwrap();
+    let (mut min_y, mut max_y) = (f32::MAX, f32::MIN);
+    for step in 0..6000 {
+        world.step(0.1, 12, (-10_000.0, -10_000.0));
+        if step > 600 {
+            for f in &world.fish {
+                min_y = min_y.min(f.screen_y);
+                max_y = max_y.max(f.screen_y);
+                assert!(
+                    f.screen_y >= 39.0 && f.screen_y <= 877.0,
+                    "off screen: y={}",
+                    f.screen_y
+                );
+            }
+        }
+    }
+    assert!(
+        max_y - min_y > 300.0,
+        "walkers stuck in a band: {}",
+        max_y - min_y
+    );
 }

@@ -828,7 +828,8 @@ impl World {
                     }
                 }
                 let (x, y) = bounds.center();
-                // Walkers start spread along the floor instead of in one clump.
+                // Walkers roam the whole screen, so start them spread over it
+                // instead of in one clump.
                 let walker = s.behavior == BehaviorArchetype::Walker;
                 let start_x = if walker {
                     bounds.x as f32 + rng.gen_range(0.0..bounds.w.max(1) as f32)
@@ -836,7 +837,7 @@ impl World {
                     x + rng.gen_range(-100.0..100.0)
                 };
                 let start_y = if walker {
-                    (bounds.y + bounds.h - 24) as f32
+                    bounds.y as f32 + rng.gen_range(0.0..bounds.h.max(1) as f32)
                 } else {
                     y + rng.gen_range(-100.0..100.0)
                 };
@@ -925,6 +926,14 @@ impl World {
     }
     /// Solid blocks on the desktop, such as a taskbar thumbnail preview.
     /// Desktop animals do not walk into them and slide out if one appears on top of them.
+    fn walker_ids(&self) -> Vec<usize> {
+        self.species
+            .iter()
+            .filter(|s| s.behavior == BehaviorArchetype::Walker)
+            .map(|s| s.id)
+            .collect()
+    }
+
     pub fn set_obstacles(&mut self, obstacles: Vec<Rect>) {
         self.obstacles = obstacles;
     }
@@ -972,8 +981,9 @@ impl World {
         }
         self.desktop_work_rect = next;
         let swim = next;
+        let walkers = self.walker_ids();
         for fish in self.fish.iter_mut().filter(|fish| fish.depth == 0) {
-            physics::contain(fish, swim);
+            physics::contain_sprite(fish, swim, walkers.contains(&fish.species_id));
         }
         self.rebuild_visibility();
     }
@@ -2001,6 +2011,7 @@ impl World {
         }
         let root = self.pools[0].target_path.clone();
         let desktop_swim_rect = self.desktop_swim_rect();
+        let walkers = self.walker_ids();
         let home = self.home_directory.as_deref();
         let home_portal = self.virtual_home.is_some();
         let peers = self.fish.clone();
@@ -2241,10 +2252,8 @@ impl World {
                     let center = portal.bounds.center();
                     (center.0, center.1, 1.0)
                 })
-            } else if matches!(
-                s.behavior,
-                BehaviorArchetype::BottomDweller | BehaviorArchetype::Walker
-            ) && f.habitat_goal == HabitatGoal::Stay
+            } else if s.behavior == BehaviorArchetype::BottomDweller
+                && f.habitat_goal == HabitatGoal::Stay
             {
                 self.portals
                     .get(&f.owner_window_id)
@@ -2325,7 +2334,7 @@ impl World {
                     f.transition_cooldown = 2.;
                     f.last_portal = None;
                     f.target_food_id = None;
-                    physics::contain(f, pool.bounds);
+                    physics::contain_sprite(f, pool.bounds, walkers.contains(&f.species_id));
                     continue;
                 }
             }
@@ -2340,7 +2349,7 @@ impl World {
                 continue;
             }
             if f.depth == 0 {
-                physics::contain(f, desktop_swim_rect);
+                physics::contain_sprite(f, desktop_swim_rect, walkers.contains(&f.species_id));
             } else {
                 physics::reflect_if_inside(f, tank_bounds, previous);
                 let screen = self.pools[0].bounds;
