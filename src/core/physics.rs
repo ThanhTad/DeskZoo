@@ -474,10 +474,7 @@ pub fn steer(
     }
     // A pet doing a non-moving idle action (sit, sleep) stays put and ignores
     // food and the cursor, unless it has an action made for that event.
-    if species.behavior == BehaviorArchetype::Walker
-        && f.state != FishState::Evacuate
-        && f.habitat_goal == HabitatGoal::Stay
-    {
+    if species.behavior == BehaviorArchetype::Walker && f.state != FishState::Evacuate {
         let event = match f.state {
             FishState::FleeCursor => Some("cursor"),
             FishState::SeekFood => Some("food"),
@@ -493,10 +490,9 @@ pub fn steer(
             }
         };
         if resting {
-            let floor = (bounds.y + bounds.h - 24) as f32;
+            // Strictly in place: no sliding, no settling, no falling.
             f.vx = 0.0;
             f.vy = 0.0;
-            f.screen_y += (floor - f.screen_y) * (6.0 * dt).min(1.0);
             return;
         }
     }

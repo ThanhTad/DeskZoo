@@ -75,6 +75,51 @@ pub fn clear_popup(swim: Rect, edge: Edge, popup: Rect) -> Rect {
     }
 }
 
+/// Moves each edge of `current` toward `target` at a limited speed, so the
+/// walkable area follows a sliding taskbar smoothly. Edges are
+/// `[left, top, right, bottom]`; an edge moving inward (the area shrinking)
+/// uses `shrink`, one moving outward uses `grow`, both in pixels per second.
+pub fn ease_edges(
+    current: [f32; 4],
+    target: [f32; 4],
+    dt: f32,
+    shrink: f32,
+    grow: f32,
+) -> [f32; 4] {
+    let mut out = current;
+    for (i, edge) in out.iter_mut().enumerate() {
+        let inward = if i < 2 {
+            target[i] > *edge
+        } else {
+            target[i] < *edge
+        };
+        let speed = if inward { shrink } else { grow };
+        let step = (speed * dt.max(0.0)).max(0.0);
+        *edge += (target[i] - *edge).clamp(-step, step);
+    }
+    out
+}
+
+pub fn edges_of(rect: Rect) -> [f32; 4] {
+    [
+        rect.x as f32,
+        rect.y as f32,
+        (rect.x + rect.w) as f32,
+        (rect.y + rect.h) as f32,
+    ]
+}
+
+pub fn rect_of(edges: [f32; 4]) -> Rect {
+    let x = edges[0].round() as i32;
+    let y = edges[1].round() as i32;
+    Rect {
+        x,
+        y,
+        w: (edges[2].round() as i32 - x).max(1),
+        h: (edges[3].round() as i32 - y).max(1),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,6 +222,19 @@ mod tests {
         assert_eq!(swim_rect(MONITOR, &[at(1100)]), MONITOR, "fully off screen");
         assert_eq!(swim_rect(MONITOR, &[at(1060)]).h, 1060, "half way in");
         assert_eq!(swim_rect(MONITOR, &[at(1028)]).h, 1028, "fully in");
+    }
+
+    #[test]
+    fn easing_is_fast_inward_slow_outward_and_never_overshoots() {
+        let full = [0.0, 0.0, 1920.0, 1080.0];
+        let up = [0.0, 0.0, 1920.0, 1028.0];
+        let squeezed = ease_edges(full, up, 0.05, 700.0, 250.0);
+        assert_eq!(squeezed[3], 1045.0, "bottom edge rises 35 px in 50 ms");
+        let settled = ease_edges(squeezed, up, 1.0, 700.0, 250.0);
+        assert_eq!(settled, up);
+        let back = ease_edges(up, full, 0.1, 700.0, 250.0);
+        assert_eq!(back[3], 1053.0, "growing back is slower: 25 px in 100 ms");
+        assert_eq!(rect_of(edges_of(MONITOR)), MONITOR);
     }
 
     #[test]

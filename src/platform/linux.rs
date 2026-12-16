@@ -2009,6 +2009,10 @@ impl LinuxOverlay {
         self.desktop_work_rect
     }
 
+    pub fn obstacles(&self) -> Vec<Rect> {
+        Vec::new()
+    }
+
     pub fn set_debug_windows(&mut self, enabled: bool) {
         self.debug_windows = enabled;
         self.debug_lines.borrow_mut().clear();

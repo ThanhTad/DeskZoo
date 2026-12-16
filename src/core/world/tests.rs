@@ -2391,3 +2391,89 @@ fn walkers_enter_a_chosen_window() {
     }
     assert!(inside > 0, "no walker ever entered the window");
 }
+
+/// Taskbar menus and popups can make the walkable area change shape in odd
+/// ways from one frame to the next; nothing may panic.
+#[test]
+fn odd_work_areas_never_panic() {
+    use crate::core::layout::{swim_rect, Edge};
+    use rand::{rngs::StdRng, Rng, SeedableRng};
+    let mut rng = StdRng::seed_from_u64(7);
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(2);
+    app.species[0].archetype = BehaviorArchetype::Walker;
+    app.species[0].count = 6;
+    app.species[1].count = 6;
+    let (config, species, counts) = app.runtime();
+    let monitor = Rect {
+        x: 0,
+        y: 0,
+        w: 1920,
+        h: 1080,
+    };
+    let mut world =
+        World::new_with_counts(config, species, &counts, "/Desktop".into(), monitor).unwrap();
+    let edges = [Edge::Left, Edge::Top, Edge::Right, Edge::Bottom];
+    for _ in 0..3000 {
+        let obstacles: Vec<(Edge, Rect)> = (0..rng.gen_range(0..4))
+            .map(|_| {
+                let rect = Rect {
+                    x: rng.gen_range(-40_000..40_000),
+                    y: rng.gen_range(-40_000..40_000),
+                    w: rng.gen_range(-100..70_000),
+                    h: rng.gen_range(-100..70_000),
+                };
+                (edges[rng.gen_range(0..4)], rect)
+            })
+            .collect();
+        world.set_desktop_work_rect(swim_rect(monitor, &obstacles));
+        for _ in 0..3 {
+            world.step(
+                1.0 / 30.0,
+                12,
+                (rng.gen_range(-100.0..2000.0), rng.gen_range(-100.0..1200.0)),
+            );
+        }
+    }
+}
+
+#[test]
+fn animals_slide_out_of_a_popup_and_are_not_let_back_in() {
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(1);
+    app.species[0].archetype = BehaviorArchetype::Walker;
+    app.species[0].count = 8;
+    let (config, species, counts) = app.runtime();
+    let monitor = Rect {
+        x: 0,
+        y: 0,
+        w: 1920,
+        h: 1080,
+    };
+    let mut world =
+        World::new_with_counts(config, species, &counts, "/Desktop".into(), monitor).unwrap();
+    for (i, fish) in world.fish.iter_mut().enumerate() {
+        fish.screen_x = 800.0 + i as f32 * 40.0; // all inside the block's span
+    }
+    let block = Rect {
+        x: 700,
+        y: 800,
+        w: 600,
+        h: 228,
+    };
+    world.set_obstacles(vec![block]);
+    let mut worst_jump = 0.0_f32;
+    let mut last: Vec<f32> = world.fish.iter().map(|f| f.screen_x).collect();
+    for _ in 0..240 {
+        world.step(1.0 / 30.0, 12, (-10_000.0, -10_000.0));
+        for (fish, before) in world.fish.iter().zip(&mut last) {
+            worst_jump = worst_jump.max((fish.screen_x - *before).abs());
+            *before = fish.screen_x;
+        }
+    }
+    assert!(worst_jump < 40.0, "animals teleported out: {worst_jump}");
+    for fish in &world.fish {
+        let inside = fish.screen_x > 700.0 - 39.0 && fish.screen_x < 1300.0 + 39.0;
+        assert!(!inside, "still inside the block at x={}", fish.screen_x);
+    }
+}

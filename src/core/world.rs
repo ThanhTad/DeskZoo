@@ -723,6 +723,7 @@ pub struct World {
     offscreen: HashMap<PathBuf, OffscreenState>,
     desktop_unseen_duration: f32,
     desktop_work_rect: Rect,
+    obstacles: Vec<Rect>,
     saved_containers: Vec<PathBuf>,
     saved_positions: Vec<(f32, f32)>,
 }
@@ -917,10 +918,52 @@ impl World {
             offscreen: HashMap::new(),
             desktop_unseen_duration: 0.,
             desktop_work_rect: bounds,
+            obstacles: Vec::new(),
             saved_containers: Vec::new(),
             saved_positions: Vec::new(),
         })
     }
+    /// Solid blocks on the desktop, such as a taskbar thumbnail preview.
+    /// Desktop animals do not walk into them and slide out if one appears on top of them.
+    pub fn set_obstacles(&mut self, obstacles: Vec<Rect>) {
+        self.obstacles = obstacles;
+    }
+
+    fn push_out_of_obstacles(&mut self, dt: f32) {
+        let work = self.desktop_work_rect;
+        let half = 40.0;
+        for block in &self.obstacles {
+            let left = block.x as f32 - half;
+            let right = (block.x + block.w) as f32 + half;
+            let top = block.y as f32 - 30.0;
+            let bottom = (block.y + block.h) as f32 + 30.0;
+            for fish in self.fish.iter_mut().filter(|fish| fish.depth == 0) {
+                if fish.screen_y < top
+                    || fish.screen_y > bottom
+                    || fish.screen_x <= left
+                    || fish.screen_x >= right
+                {
+                    continue;
+                }
+                let can_left = left >= work.x as f32;
+                let can_right = right <= (work.x + work.w) as f32;
+                let go_left = match (can_left, can_right) {
+                    (true, false) => true,
+                    (false, true) => false,
+                    _ => fish.screen_x - left <= right - fish.screen_x,
+                };
+                let step = 500.0 * dt.max(0.0);
+                if go_left {
+                    fish.screen_x = (fish.screen_x - step).max(left);
+                    fish.vx = -fish.vx.abs();
+                } else {
+                    fish.screen_x = (fish.screen_x + step).min(right);
+                    fish.vx = fish.vx.abs();
+                }
+            }
+        }
+    }
+
     pub fn set_desktop_work_rect(&mut self, rect: Rect) {
         let screen = self.pools[0].bounds;
         let next = intersection(rect, screen).unwrap_or(screen);
@@ -1944,6 +1987,7 @@ impl World {
     }
 
     fn step_with_rng(&mut self, dt: f32, hour: u32, cursor: (f32, f32), rng: &mut impl Rng) {
+        self.push_out_of_obstacles(dt);
         let decisions = self.schedule_bayesian_decisions(dt, hour, rng);
         self.advance_offscreen_with_decisions(dt, hour, &decisions, rng);
         for bubble in &mut self.bubbles {

@@ -572,6 +572,7 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
             break;
         }
         world.set_desktop_work_rect(overlay.desktop_work_rect());
+        world.set_obstacles(overlay.obstacles());
         if app_config.paused {
             if last_state_save.elapsed() >= Duration::from_secs(15) {
                 world.save_state_if_changed(&state_path)?;
@@ -732,7 +733,25 @@ fn run() -> platform::Result<()> {
     };
     run_daemon(daemon_args)
 }
+/// The daemon has no console, so a panic would vanish without a trace. Keep a
+/// copy in the temp folder that can be sent along with a bug report.
+fn install_crash_log() {
+    std::panic::set_hook(Box::new(|info| {
+        use std::io::Write;
+        let text = format!("{info}\n{}\n\n", std::backtrace::Backtrace::force_capture());
+        eprint!("{text}");
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::env::temp_dir().join("deskzoo-crash.log"))
+        {
+            let _ = file.write_all(text.as_bytes());
+        }
+    }));
+}
+
 fn main() {
+    install_crash_log();
     deskzoo::core::world::World::mark_process_start();
     #[cfg(target_os = "windows")]
     platform::windows::set_process_dpi_awareness();

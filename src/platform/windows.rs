@@ -1,6 +1,6 @@
 use super::*;
 use crate::core::damage::Damage;
-use crate::core::layout::{swim_rect, Edge};
+use crate::core::layout::{ease_edges, edges_of, rect_of, swim_rect, Edge};
 use crate::core::pack;
 use crate::core::pixel;
 use crate::core::types::BehaviorArchetype;
@@ -17,6 +17,7 @@ use crate::core::{
 };
 use crate::platform::AppWindowInfo;
 use std::{
+    cell::Cell,
     collections::{BTreeMap, HashMap},
     ffi::{c_void, OsString},
     fs, io,
@@ -567,6 +568,8 @@ pub struct WindowsOverlay {
     hwnd: HWND,
     bounds: Rect,
     taskbar_edge: Edge,
+    eased: Cell<Option<[f32; 4]>>,
+    eased_at: Cell<Instant>,
     /// Rectangle of a taskbar popup currently on screen, if any.
     popup: Option<Rect>,
     frame: Dib,
@@ -634,6 +637,8 @@ impl WindowsOverlay {
                 hwnd,
                 bounds,
                 taskbar_edge: edge,
+                eased: Cell::new(None),
+                eased_at: Cell::new(Instant::now()),
                 popup: None,
                 frame,
                 mask,
@@ -699,17 +704,39 @@ impl WindowsOverlay {
         &self.stacking
     }
 
-    /// Walkable area: the whole monitor minus what the taskbar and its popups
-    /// cover at this moment.
+    /// Walkable area: the whole monitor minus the taskbar where it is on screen
+    /// right now, eased so pets are lifted smoothly as it slides in or out.
     pub fn desktop_work_rect(&self) -> Rect {
-        let mut obstacles = Vec::with_capacity(2);
+        let mut obstacles = Vec::with_capacity(1);
         if let Some(bar) = taskbar_rect() {
             obstacles.push((self.taskbar_edge, bar));
         }
-        if let Some(popup) = self.popup {
-            obstacles.push((self.taskbar_edge, popup));
-        }
-        swim_rect(self.bounds, &obstacles)
+        let target = edges_of(swim_rect(self.bounds, &obstacles));
+        let now = Instant::now();
+        let dt = now
+            .duration_since(self.eased_at.get())
+            .as_secs_f32()
+            .min(0.25);
+        self.eased_at.set(now);
+        let eased = match self.eased.get() {
+            Some(current) => ease_edges(current, target, dt, 700.0, 250.0),
+            None => target,
+        };
+        self.eased.set(Some(eased));
+        rect_of(eased)
+    }
+
+    /// Solid blocks the animals walk around: taskbar popups on the monitor.
+    pub fn obstacles(&self) -> Vec<Rect> {
+        self.popup
+            .filter(|popup| {
+                popup.x < self.bounds.x + self.bounds.w
+                    && popup.x + popup.w > self.bounds.x
+                    && popup.y < self.bounds.y + self.bounds.h
+                    && popup.y + popup.h > self.bounds.y
+            })
+            .into_iter()
+            .collect()
     }
 
     pub fn set_debug_windows(&mut self, enabled: bool) {
