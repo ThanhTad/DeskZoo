@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn monitor_swim_bounds_keep_full_top_and_width_above_taskbar() {
+fn swim_area_follows_the_work_area_on_every_taskbar_edge() {
     let monitor = Rect {
         x: 0,
         y: 0,
@@ -14,16 +14,8 @@ fn monitor_swim_bounds_keep_full_top_and_width_above_taskbar() {
         w: 1824,
         h: 1008,
     };
-    assert_eq!(
-        monitor_swim_rect(monitor, work),
-        Rect {
-            x: 0,
-            y: 0,
-            w: 1920,
-            h: 1040
-        }
-    );
-    assert_eq!(monitor_swim_rect(monitor, monitor), monitor);
+    assert_eq!(swim_rect(monitor, work, None), work);
+    assert_eq!(swim_rect(monitor, monitor, None), monitor);
 }
 
 #[test]

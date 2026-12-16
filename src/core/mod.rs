@@ -2,6 +2,7 @@ pub mod circadian;
 pub mod config;
 pub mod daemon;
 pub mod damage;
+pub mod layout;
 pub mod pack;
 pub mod physics;
 pub mod pixel;

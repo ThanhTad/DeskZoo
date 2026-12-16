@@ -1,5 +1,6 @@
 use super::*;
 use crate::core::damage::Damage;
+use crate::core::layout::{clear_popup, swim_rect, Edge, Taskbar};
 use crate::core::pack;
 use crate::core::pixel;
 use crate::core::types::BehaviorArchetype;
@@ -356,44 +357,50 @@ pub fn virtual_bounds() -> Rect {
     }
 }
 
-/// Height an auto-hiding bottom taskbar will cover when it slides in. The work
-/// area ignores such a taskbar, so pets would otherwise end up under it.
-fn autohide_taskbar_inset() -> i32 {
+/// The primary taskbar, if there is one: its edge, thickness and auto-hide flag.
+fn taskbar() -> Option<Taskbar> {
     use windows_sys::Win32::UI::Shell::{
-        SHAppBarMessage, ABE_BOTTOM, ABM_GETSTATE, ABM_GETTASKBARPOS, ABS_AUTOHIDE, APPBARDATA,
+        SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETSTATE, ABM_GETTASKBARPOS,
+        ABS_AUTOHIDE, APPBARDATA,
     };
     unsafe {
         let mut data: APPBARDATA = zeroed();
         data.cbSize = size_of::<APPBARDATA>() as u32;
-        if SHAppBarMessage(ABM_GETSTATE, &mut data) as u32 & ABS_AUTOHIDE == 0 {
-            return 0;
+        let autohide = SHAppBarMessage(ABM_GETSTATE, &mut data) as u32 & ABS_AUTOHIDE != 0;
+        if SHAppBarMessage(ABM_GETTASKBARPOS, &mut data) == 0 {
+            return None;
         }
-        if SHAppBarMessage(ABM_GETTASKBARPOS, &mut data) == 0 || data.uEdge != ABE_BOTTOM {
-            return 0;
-        }
-        // A hidden bar may report a sliver; fall back to the usual height,
-        // scaled for display zoom, plus a small margin.
+        let (edge, measured) = match data.uEdge {
+            ABE_LEFT => (Edge::Left, data.rc.right - data.rc.left),
+            ABE_RIGHT => (Edge::Right, data.rc.right - data.rc.left),
+            ABE_TOP => (Edge::Top, data.rc.bottom - data.rc.top),
+            ABE_BOTTOM => (Edge::Bottom, data.rc.bottom - data.rc.top),
+            _ => return None,
+        };
+        // A hidden bar may report a sliver; use the usual size, scaled for
+        // display zoom, plus a small margin.
         let scale = windows_sys::Win32::UI::HiDpi::GetDpiForSystem() as i32;
-        (data.rc.bottom - data.rc.top).max(48 * scale / 96) + 4
+        let thickness = if autohide {
+            measured.max(48 * scale / 96) + 4
+        } else {
+            measured
+        };
+        Some(Taskbar {
+            edge,
+            thickness,
+            autohide,
+        })
     }
 }
 
-fn monitor_swim_rect(monitor: Rect, work: Rect) -> Rect {
-    let inset = if work.y + work.h >= monitor.y + monitor.h {
-        autohide_taskbar_inset()
-    } else {
-        0
-    };
-    let bottom = (work.y + work.h - inset).clamp(monitor.y + 1, monitor.y + monitor.h);
-    Rect {
-        x: monitor.x,
-        y: monitor.y,
-        w: monitor.w,
-        h: bottom - monitor.y,
-    }
-}
+/// Windows the shell opens next to the taskbar and that cover the floor.
+const TASKBAR_POPUP_CLASSES: [&str; 3] = [
+    "TaskListThumbnailWnd",
+    "TaskListOverlayWnd",
+    "NotifyIconOverflowWindow",
+];
 
-fn primary_monitor_rects() -> Result<(Rect, Rect)> {
+fn primary_monitor_rects() -> Result<(Rect, Rect, Edge)> {
     unsafe {
         let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
         if monitor.is_null() {
@@ -406,7 +413,9 @@ fn primary_monitor_rects() -> Result<(Rect, Rect)> {
         }
         let bounds = rect_from_win32(info.rcMonitor).ok_or("Invalid monitor dimensions")?;
         let work = rect_from_win32(info.rcWork).unwrap_or(bounds);
-        Ok((bounds, monitor_swim_rect(bounds, work)))
+        let bar = taskbar();
+        let edge = bar.map_or(Edge::Bottom, |bar| bar.edge);
+        Ok((bounds, swim_rect(bounds, work, bar), edge))
     }
 }
 
@@ -559,6 +568,9 @@ pub struct WindowsOverlay {
     hwnd: HWND,
     bounds: Rect,
     swim_bounds: Rect,
+    taskbar_edge: Edge,
+    /// Rectangle of a taskbar popup currently on screen, if any.
+    popup: Option<Rect>,
     frame: Dib,
     mask: Dib,
     damage: Damage,
@@ -580,7 +592,7 @@ pub struct WindowsOverlay {
 impl WindowsOverlay {
     pub fn new() -> Result<Self> {
         unsafe {
-            let (bounds, swim_bounds) = primary_monitor_rects()?;
+            let (bounds, swim_bounds, taskbar_edge) = primary_monitor_rects()?;
             let frame = Dib::new(bounds.w, bounds.h)?;
             let mask = Dib::new(MASK_SIZE, MASK_SIZE)?;
             let name = wide(OVERLAY_CLASS);
@@ -624,6 +636,8 @@ impl WindowsOverlay {
                 hwnd,
                 bounds,
                 swim_bounds,
+                taskbar_edge,
+                popup: None,
                 frame,
                 mask,
                 damage: Damage::default(),
@@ -689,7 +703,10 @@ impl WindowsOverlay {
     }
 
     pub fn desktop_work_rect(&self) -> Rect {
-        self.swim_bounds
+        match self.popup {
+            Some(popup) => clear_popup(self.swim_bounds, self.taskbar_edge, popup),
+            None => self.swim_bounds,
+        }
     }
 
     pub fn set_debug_windows(&mut self, enabled: bool) {
@@ -1096,7 +1113,7 @@ impl OverlayRenderer for WindowsOverlay {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            let (bounds, swim_bounds) = primary_monitor_rects()?;
+            let (bounds, swim_bounds, taskbar_edge) = primary_monitor_rects()?;
             if bounds != self.bounds {
                 let frame = Dib::new(bounds.w, bounds.h)?;
                 if MoveWindow(self.hwnd, bounds.x, bounds.y, bounds.w, bounds.h, 0) == 0 {
@@ -1108,6 +1125,7 @@ impl OverlayRenderer for WindowsOverlay {
                 self.present_all = true;
             }
             self.swim_bounds = swim_bounds;
+            self.taskbar_edge = taskbar_edge;
             let mut point = POINT { x: 0, y: 0 };
             if GetCursorPos(&mut point) == 0 {
                 return Err(last_error());
@@ -1443,6 +1461,7 @@ impl WindowTracker for WindowsOverlay {
             bounds: self.bounds,
             is_desktop: true,
         }];
+        let mut popup: Option<Rect> = None;
         for hwnd in top_level_windows().into_iter().rev() {
             if hwnd == self.hwnd || unsafe { IsWindowVisible(hwnd) } == 0 || is_cloaked(hwnd) {
                 continue;
@@ -1455,6 +1474,21 @@ impl WindowTracker for WindowsOverlay {
                 continue;
             };
             let class = window_class(hwnd);
+            if TASKBAR_POPUP_CLASSES
+                .iter()
+                .any(|name| class.eq_ignore_ascii_case(name))
+            {
+                popup = Some(popup.map_or(bounds, |seen: Rect| {
+                    let x = seen.x.min(bounds.x);
+                    let y = seen.y.min(bounds.y);
+                    Rect {
+                        x,
+                        y,
+                        w: (seen.x + seen.w).max(bounds.x + bounds.w) - x,
+                        h: (seen.y + seen.h).max(bounds.y + bounds.h) - y,
+                    }
+                }));
+            }
             let is_desktop = class == "Progman" || class == "WorkerW";
             let title = window_title(hwnd);
             if unsafe { IsIconic(hwnd) } != 0 {
@@ -1469,10 +1503,17 @@ impl WindowTracker for WindowsOverlay {
                 })
                 .flatten();
             if self.debug_windows {
-                eprintln!(
-                    "deskzoo: window class={class} title={} bounds={:?}",
-                    title, bounds
-                );
+                let line = format!("window class={class} title={title} bounds={bounds:?}\n");
+                eprint!("deskzoo: {line}");
+                // The daemon has no console; keep a copy to read after hovering a taskbar button.
+                if let Ok(mut file) = fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(std::env::temp_dir().join("deskzoo-windows.log"))
+                {
+                    use std::io::Write;
+                    let _ = file.write_all(line.as_bytes());
+                }
             }
             let id = hwnd as usize as u64;
             stacking.push(ScreenWindow {
@@ -1506,6 +1547,7 @@ impl WindowTracker for WindowsOverlay {
                 });
             }
         }
+        self.popup = popup;
         self.stacking = stacking;
         Ok(pools)
     }
