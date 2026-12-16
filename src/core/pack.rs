@@ -195,16 +195,7 @@ pub fn import(
     }
     let mut actions = std::collections::BTreeMap::new();
     for row in 0..height / frame[1] {
-        // Count frames up to the last one that has any visible pixel.
-        let frames = (0..width / frame[0])
-            .rev()
-            .find(|column| {
-                (row * frame[1]..(row + 1) * frame[1]).any(|y| {
-                    (column * frame[0]..(column + 1) * frame[0])
-                        .any(|x| rgba[((y * width + x) * 4 + 3) as usize] > 0)
-                })
-            })
-            .map_or(1, |c| c + 1);
+        let frames = used_frames(&rgba, width, row, frame);
         let label = ["walk", "sit", "sleep"]
             .get(row as usize)
             .map_or(format!("action{row}"), |s| s.to_string());
@@ -265,38 +256,80 @@ pub fn save_manifest(name: &str, manifest: &Manifest) -> Result<(), Box<dyn std:
     Ok(())
 }
 
-/// Appends a one-row strip to the pet's sheet; returns its row and frame count.
-pub fn add_row(
+/// Frames used by a sheet row: up to the last column holding a visible pixel.
+fn used_frames(rgba: &[u8], width: u32, row: u32, frame: [u32; 2]) -> u32 {
+    let [fw, fh] = frame;
+    (0..width / fw)
+        .rev()
+        .find(|column| {
+            (row * fh..(row + 1) * fh).any(|y| {
+                (column * fw..(column + 1) * fw)
+                    .any(|x| rgba[((y * width + x) * 4 + 3) as usize] > 0)
+            })
+        })
+        .map_or(1, |c| c + 1)
+}
+
+/// One sheet row, padded with transparent pixels to `total` pixels wide.
+fn padded_row(rgba: &[u8], width: u32, height: u32, row: u32, total: u32) -> Vec<u8> {
+    let mut out = vec![0_u8; (total * height * 4) as usize];
+    for y in 0..height {
+        let from = (((row * height + y) * width) * 4) as usize;
+        let to = (y * total * 4) as usize;
+        out[to..to + width as usize * 4].copy_from_slice(&rgba[from..from + width as usize * 4]);
+    }
+    out
+}
+
+/// Appends the rows of an image (one or more rows of frames) to the pet's
+/// sheet, skipping rows the sheet already has. Returns each new row and its
+/// frame count.
+pub fn add_rows(
     name: &str,
     strip: &std::path::Path,
-) -> Result<(u32, u32), Box<dyn std::error::Error>> {
+) -> Result<Vec<(u32, u32)>, Box<dyn std::error::Error>> {
     let dir = directory().ok_or("No pet folder")?.join(name);
     let pack = Pack::load(&dir).ok_or("Pet cannot be read")?;
     let [w, h] = pack.manifest.frame;
     let (strip_width, pixels) = read_png(strip)?;
     let strip_height = pixels.len() as u32 / 4 / strip_width;
-    if strip_height != h || strip_width % w != 0 {
-        return Err(format!("Strip must be {h} px tall and a multiple of {w} px wide").into());
+    if strip_height % h != 0 || strip_width % w != 0 {
+        return Err(format!("Image size must be a multiple of the frame size ({w}x{h} px)").into());
     }
-    let row = pack.grid().0;
-    let width = pack.width.max(strip_width);
-    let height = (row + 1) * h;
-    if width > 2048 || height > 2048 {
+    let existing = pack.grid().0;
+    let total = pack.width.max(strip_width);
+    let known: Vec<Vec<u8>> = (0..existing)
+        .map(|r| padded_row(&pack.rgba, pack.width, h, r, total))
+        .collect();
+    let mut added = Vec::new();
+    let mut fresh: Vec<Vec<u8>> = Vec::new();
+    for r in 0..strip_height / h {
+        let row = padded_row(&pixels, strip_width, h, r, total);
+        if known.contains(&row) || fresh.contains(&row) {
+            continue;
+        }
+        added.push((
+            existing + fresh.len() as u32,
+            used_frames(&pixels, strip_width, r, [w, h]),
+        ));
+        fresh.push(row);
+    }
+    if fresh.is_empty() {
+        return Err("This sheet adds nothing: every row is already in the pet".into());
+    }
+    let height = (existing + fresh.len() as u32) * h;
+    if total > 2048 || height > 2048 {
         return Err("Sheet would exceed 2048 px".into());
     }
-    let mut sheet = vec![0_u8; (width * height * 4) as usize];
-    let mut paste = |source: &[u8], source_width: u32, top: u32, rows: u32| {
-        let bytes = source_width as usize * 4;
-        for y in 0..rows {
-            let from = y as usize * bytes;
-            let to = ((top + y) * width * 4) as usize;
-            sheet[to..to + bytes].copy_from_slice(&source[from..from + bytes]);
-        }
-    };
-    paste(&pack.rgba, pack.width, 0, row * h);
-    paste(&pixels, strip_width, row * h, h);
+    let mut sheet = Vec::with_capacity((total * height * 4) as usize);
+    for r in 0..existing {
+        sheet.extend_from_slice(&known[r as usize]);
+    }
+    for row in &fresh {
+        sheet.extend_from_slice(row);
+    }
     let temporary = dir.join("sheet.tmp");
-    let mut encoder = png::Encoder::new(std::fs::File::create(&temporary)?, width, height);
+    let mut encoder = png::Encoder::new(std::fs::File::create(&temporary)?, total, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header()?;
@@ -304,7 +337,7 @@ pub fn add_row(
     writer.finish()?;
     std::fs::rename(temporary, dir.join("sheet.png"))?;
     forget(name);
-    Ok((row, strip_width / w))
+    Ok(added)
 }
 
 pub fn set_directory(pets: PathBuf) {

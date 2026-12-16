@@ -356,8 +356,33 @@ pub fn virtual_bounds() -> Rect {
     }
 }
 
+/// Height an auto-hiding bottom taskbar will cover when it slides in. The work
+/// area ignores such a taskbar, so pets would otherwise end up under it.
+fn autohide_taskbar_inset() -> i32 {
+    use windows_sys::Win32::UI::Shell::{
+        SHAppBarMessage, ABE_BOTTOM, ABM_GETSTATE, ABM_GETTASKBARPOS, ABS_AUTOHIDE, APPBARDATA,
+    };
+    unsafe {
+        let mut data: APPBARDATA = zeroed();
+        data.cbSize = size_of::<APPBARDATA>() as u32;
+        if SHAppBarMessage(ABM_GETSTATE, &mut data) as u32 & ABS_AUTOHIDE == 0 {
+            return 0;
+        }
+        if SHAppBarMessage(ABM_GETTASKBARPOS, &mut data) == 0 || data.uEdge != ABE_BOTTOM {
+            return 0;
+        }
+        // A hidden bar may report a sliver; fall back to the usual height.
+        (data.rc.bottom - data.rc.top).max(48)
+    }
+}
+
 fn monitor_swim_rect(monitor: Rect, work: Rect) -> Rect {
-    let bottom = (work.y + work.h).clamp(monitor.y + 1, monitor.y + monitor.h);
+    let inset = if work.y + work.h >= monitor.y + monitor.h {
+        autohide_taskbar_inset()
+    } else {
+        0
+    };
+    let bottom = (work.y + work.h - inset).clamp(monitor.y + 1, monitor.y + monitor.h);
     Rect {
         x: monitor.x,
         y: monitor.y,

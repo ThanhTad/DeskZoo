@@ -2253,3 +2253,87 @@ fn renaming_or_cloning_an_image_pet_keeps_its_sprite_folder() {
     // Entries without a link still resolve by name.
     assert_eq!(loaded.species[1].pet_key(), loaded.species[1].name);
 }
+
+#[test]
+fn sitting_pets_ignore_food_and_walking_pets_do_not() {
+    use crate::core::{pack, types::FishState};
+    let root = std::env::temp_dir().join(format!("deskzoo-rest-{}", std::process::id()));
+    let dir = root.join("pets/rest");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut sheet = png::Encoder::new(std::fs::File::create(dir.join("sheet.png")).unwrap(), 4, 4);
+    sheet.set_color(png::ColorType::Rgba);
+    sheet.set_depth(png::BitDepth::Eight);
+    sheet
+        .write_header()
+        .unwrap()
+        .write_image_data(&[255; 64])
+        .unwrap();
+    let manifest = |moving: bool| {
+        format!(
+            r#"{{"frame":[2,2],"actions":{{"only":{{"row":0,"frames":1,"moving":{moving},"seconds":1000}}}}}}"#
+        )
+    };
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(1);
+    app.species[0].archetype = BehaviorArchetype::Walker;
+    app.species[0].pet = Some("rest".into());
+    pack::set_directory(root.join("pets"));
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        w: 1000,
+        h: 500,
+    };
+    let mut results = Vec::new();
+    for moving in [false, true] {
+        std::fs::write(dir.join("pet.json"), manifest(moving)).unwrap();
+        pack::set_directory(root.join("pets")); // drop the 3 s cache
+        let (config, species, counts) = app.runtime();
+        let mut world =
+            World::new_with_counts(config, species, &counts, "/Desktop".into(), bounds).unwrap();
+        world.fish.truncate(1);
+        world.food.push(Food {
+            id: 1,
+            x: 250.0,
+            y: 476.0,
+            vx: 0.0,
+            vy: 0.0,
+            container_path: "/Desktop".into(),
+            owner_window_id: None,
+            age: 0.0,
+        });
+        world.fish[0].screen_x = 100.0;
+        let start = world.fish[0].screen_x;
+        for _ in 0..120 {
+            world.step(1.0 / 30.0, 12, (-10_000.0, -10_000.0));
+        }
+        results.push(((world.fish[0].screen_x - start).abs(), world.fish[0].state));
+    }
+    assert!(results[0].0 < 1.0, "sitting pet moved {}", results[0].0);
+    assert_ne!(results[0].1, FishState::Evacuate);
+    assert!(results[1].0 > 20.0, "walking pet should go to the food");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn walkers_start_spread_along_the_floor() {
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(1);
+    app.species[0].archetype = BehaviorArchetype::Walker;
+    app.species[0].count = 30;
+    let (config, species, counts) = app.runtime();
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        w: 1600,
+        h: 900,
+    };
+    let world =
+        World::new_with_counts(config, species, &counts, "/Desktop".into(), bounds).unwrap();
+    let xs: Vec<f32> = world.fish.iter().map(|f| f.screen_x).collect();
+    let spread =
+        xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min);
+    assert!(spread > 800.0, "walkers clumped: spread {spread}");
+    assert!(world.fish.iter().all(|f| f.screen_y == 876.0));
+}

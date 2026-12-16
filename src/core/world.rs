@@ -827,11 +827,23 @@ impl World {
                     }
                 }
                 let (x, y) = bounds.center();
+                // Walkers start spread along the floor instead of in one clump.
+                let walker = s.behavior == BehaviorArchetype::Walker;
+                let start_x = if walker {
+                    bounds.x as f32 + rng.gen_range(0.0..bounds.w.max(1) as f32)
+                } else {
+                    x + rng.gen_range(-100.0..100.0)
+                };
+                let start_y = if walker {
+                    (bounds.y + bounds.h - 24) as f32
+                } else {
+                    y + rng.gen_range(-100.0..100.0)
+                };
                 Fish {
                     id,
                     species_id: s.id,
-                    screen_x: x + rng.gen_range(-100.0..100.0),
-                    screen_y: y + rng.gen_range(-100.0..100.0),
+                    screen_x: start_x,
+                    screen_y: start_y,
                     vx: s.base_speed * 25.,
                     vy: rng.gen_range(-15.0..15.0),
                     state: FishState::SwimIdle,

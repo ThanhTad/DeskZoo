@@ -224,8 +224,8 @@ fn folder_cache_save_and_add_row() {
     assert_eq!(get("duck").unwrap().grid(), (2, 2));
     // A wider strip widens the sheet and keeps existing pixels in place.
     assert_eq!(
-        add_row("duck", &sheet(&root, "strip.png", 12, 4)).unwrap(),
-        (2, 3)
+        add_rows("duck", &sheet(&root, "strip.png", 12, 4)).unwrap(),
+        vec![(2, 3)]
     );
     let duck = get("duck").unwrap();
     assert_eq!(duck.grid(), (3, 3));
@@ -233,9 +233,18 @@ fn folder_cache_save_and_add_row() {
         duck.pixel(&action(1, 2, None, 1.0, 1.0), 0.0, 1, 1, false),
         [1, 5, 0, 255]
     );
-    assert!(add_row("duck", &sheet(&root, "tall.png", 8, 8)).is_err());
-    assert!(add_row("duck", &sheet(&root, "uneven.png", 6, 4)).is_err());
-    assert!(add_row("nobody", &root.join("strip.png")).is_err());
+    // A taller sheet adds only its new rows: rows 0 and 1 equal the pet's own.
+    assert_eq!(
+        add_rows("duck", &sheet(&root, "taller.png", 8, 16)).unwrap(),
+        vec![(3, 2), (4, 2)]
+    );
+    assert!(
+        add_rows("duck", &sheet(&root, "again.png", 8, 8)).is_err(),
+        "nothing new"
+    );
+    assert!(add_rows("duck", &sheet(&root, "uneven.png", 6, 4)).is_err());
+    assert!(add_rows("duck", &sheet(&root, "short.png", 8, 6)).is_err());
+    assert!(add_rows("nobody", &root.join("strip.png")).is_err());
     let mut manifest = Pack::load(&pets.join("duck")).unwrap().manifest;
     manifest.height = Some(40);
     save_manifest("duck", &manifest).unwrap();

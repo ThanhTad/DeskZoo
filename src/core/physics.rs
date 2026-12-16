@@ -470,32 +470,30 @@ pub fn steer(
             FishState::SwimIdle
         };
     }
-    // Pets with a sprite pack stop during non-moving actions.
-    if species.behavior == BehaviorArchetype::Walker
-        && f.state == FishState::SwimIdle
-        && f.habitat_goal == HabitatGoal::Stay
-        && (f.screen_y - (bounds.y + bounds.h - 24) as f32).abs() < 8.0
-        && pack::get(species.pet_key()).is_some_and(|p| {
-            p.action(f.id as u64, f.visual_phase, None)
-                .is_some_and(|a| !a.moving)
-        })
-    {
-        f.vx = 0.0;
-        f.vy = 0.0;
-        return;
-    }
-    // Resting cats really stop, unless something (food, cursor, a move) wakes them.
-    let floor = (bounds.y + bounds.h - 24) as f32;
-    if species.behavior == BehaviorArchetype::Walker
-        && species.name == "Cat"
-        && f.state == FishState::SwimIdle
-        && f.habitat_goal == HabitatGoal::Stay
-        && (f.screen_y - floor).abs() < 8.0
-        && pixel::pose(f.id as u64, f.visual_phase) != pixel::Pose::Walk
-    {
-        f.vx = 0.0;
-        f.vy = 0.0;
-        return;
+    // A pet doing a non-moving idle action (sit, sleep) stays put and ignores
+    // food and the cursor, unless it has an action made for that event.
+    if species.behavior == BehaviorArchetype::Walker && f.state != FishState::Evacuate {
+        let event = match f.state {
+            FishState::FleeCursor => Some("cursor"),
+            FishState::SeekFood => Some("food"),
+            _ => None,
+        };
+        let resting = match pack::get(species.pet_key()) {
+            Some(pack) => pack
+                .action(f.id as u64, f.visual_phase, event)
+                .is_some_and(|a| a.when.is_none() && !a.moving),
+            None => {
+                species.name == "Cat"
+                    && pixel::pose(f.id as u64, f.visual_phase) != pixel::Pose::Walk
+            }
+        };
+        if resting {
+            let floor = (bounds.y + bounds.h - 24) as f32;
+            f.vx = 0.0;
+            f.vy = 0.0;
+            f.screen_y += (floor - f.screen_y) * (6.0 * dt).min(1.0);
+            return;
+        }
     }
     if fleeing {
         ax += if dx.abs() + dy.abs() < 0.1 {

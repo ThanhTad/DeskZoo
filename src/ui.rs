@@ -122,10 +122,10 @@ const TEXT: &[(&str, &str)] = &[
     ("System & Updates", "Hệ Thống & Cập Nhật"),
     ("Species", "Loài"),
     ("Live preview", "Xem trước trực tiếp"),
-    ("Selected species", "Loài đang chọn"),
-    ("Full tank", "Toàn bể"),
+    ("Selected pet", "Thú đang chọn"),
+    ("Whole desktop", "Toàn màn hình"),
     ("Clear food", "Xóa thức ăn"),
-    ("Click inside tank to drop food", "Nhấp vào bể để thả thức ăn"),
+    ("Click the preview to drop food", "Nhấp vào khung để thả thức ăn"),
     ("Close-up", "Cận cảnh"),
     ("Appearance", "Ngoại hình"),
     ("Tails", "Đuôi"),
@@ -133,9 +133,9 @@ const TEXT: &[(&str, &str)] = &[
     ("Heads", "Đầu"),
     ("Accent", "Nhấn"),
     ("Reset", "Đặt lại"),
-    ("Add species", "Thêm loài"),
+    ("Add character pet", "Thêm thú ký tự"),
     ("Add pet (PNG)", "Thêm thú (PNG)"),
-    ("Remove species", "Xóa loài"),
+    ("Remove pet", "Xóa thú"),
     ("Name", "Tên"),
     ("Count", "Số lượng"),
     ("Size scale", "Kích thước"),
@@ -166,8 +166,8 @@ const TEXT: &[(&str, &str)] = &[
     ("Frames per second", "Khung hình mỗi giây"),
     ("Idle delay (seconds)", "Thời gian chờ (giây)"),
     ("Enable feeding", "Bật cho ăn"),
-    ("Enable bubbles", "Bật bong bóng"),
-    ("Eject fish on resize", "Đẩy cá ra khi đổi cỡ"),
+    ("Fish bubbles", "Bong bóng của cá"),
+    ("Move pets out when a window resizes", "Đẩy thú ra khi cửa sổ đổi cỡ"),
     ("Start with session", "Khởi động cùng phiên"),
     ("Check for updates", "Kiểm tra cập nhật"),
     ("Save & Apply", "Lưu & Áp dụng"),
@@ -187,22 +187,22 @@ const TEXT: &[(&str, &str)] = &[
         "Changes are applied when saved.",
         "Thay đổi có hiệu lực sau khi lưu.",
     ),
-    ("Maximum total: 1000 fish", "Tối đa: 1000 con cá"),
+    ("Maximum total: 1000 pets", "Tối đa: 1000 con"),
     (
         "Installs the latest native release package.",
         "Cài đặt gói phát hành mới nhất.",
     ),
-    ("Confirm Aquarium Reset", "Xác nhận đặt lại bể cá"),
+    ("Confirm reset", "Xác nhận đặt lại"),
     (
-        "Saving and applying will clear all current fish and state, then spawn the new aquarium configuration. Continue?",
-        "Lưu và áp dụng sẽ xóa toàn bộ đàn cá cùng trạng thái cũ và khởi chạy bộ cá mới. Bạn có muốn tiếp tục không?",
+        "Saving and applying will clear all current pets and their state, then start the new set. Continue?",
+        "Lưu và áp dụng sẽ xóa toàn bộ thú hiện tại cùng trạng thái cũ và khởi chạy bộ thú mới. Bạn có muốn tiếp tục không?",
     ),
     ("Confirm & Apply", "Xác nhận & Áp dụng"),
     ("Cancel", "Hủy"),
     ("Running", "Đang chạy"),
     ("Stopped", "Đã dừng"),
-    ("Start Aquarium", "Khởi chạy bể cá"),
-    ("Stop Aquarium", "Dừng bể cá"),
+    ("Start DeskZoo", "Khởi chạy DeskZoo"),
+    ("Stop DeskZoo", "Dừng DeskZoo"),
     ("Save Config", "Lưu cấu hình"),
     ("Paused", "Tạm dừng"),
     ("Pause", "Tạm dừng"),
@@ -1022,26 +1022,28 @@ impl FishUi {
                 .add_filter("PNG", &["png"])
                 .pick_file()
             {
-                match deskzoo::core::pack::add_row(name, &strip) {
-                    Ok((row, frames)) => {
-                        let mut number = row;
-                        while draft
-                            .actions
-                            .iter()
-                            .any(|a| a.0 == format!("action{number}"))
-                        {
-                            number += 1;
+                match deskzoo::core::pack::add_rows(name, &strip) {
+                    Ok(rows) => {
+                        for (row, frames) in rows {
+                            let mut number = row;
+                            while draft
+                                .actions
+                                .iter()
+                                .any(|a| a.0 == format!("action{number}"))
+                            {
+                                number += 1;
+                            }
+                            let action = deskzoo::core::pack::Action {
+                                row,
+                                frames,
+                                fps: 6.0,
+                                moving: false,
+                                weight: 1.0,
+                                seconds: 5.0,
+                                when: None,
+                            };
+                            draft.actions.push((format!("action{number}"), action));
                         }
-                        let action = deskzoo::core::pack::Action {
-                            row,
-                            frames,
-                            fps: 6.0,
-                            moving: false,
-                            weight: 1.0,
-                            seconds: 5.0,
-                            when: None,
-                        };
-                        draft.actions.push((format!("action{number}"), action));
                         save = true;
                     }
                     Err(error) => self.status = Some(Status::Error(error.to_string())),
@@ -1398,18 +1400,33 @@ impl FishUi {
     }
 
     fn add_character_species(&mut self) {
-        let mut species = self
-            .config
-            .species
-            .get(self.selected)
-            .cloned()
-            .unwrap_or_else(|| AppConfig::default().species[0].clone());
-        if !self.config.species.is_empty() {
-            species.name = format!("{} {}", species.name, self.config.species.len() + 1);
+        // Always start from a plain template, never from the selected pet.
+        let mut species = AppConfig::default().species[0].clone();
+        let base = if self.config.language == "vi" {
+            "Thú mới"
+        } else {
+            "New pet"
+        };
+        let mut name = base.to_string();
+        let mut number = 1;
+        while self.config.species.iter().any(|s| s.name == name) {
+            number += 1;
+            name = format!("{base} {number}");
         }
+        species.name = name;
+        species.pet = None;
+        species.archetype = BehaviorArchetype::Walker;
         species.count = 1;
+        species.scale = 1.0;
+        species.speed = 1.0;
+        species.active_hours = [0, 23];
+        species.extra_rows.clear();
+        species.head_glyph = "●".into();
+        species.body_glyph = "▓".into();
+        species.tail_glyph = "~".into();
         self.config.species.push(species);
         self.selected = self.config.species.len() - 1;
+        self.inspector_tab = 0;
     }
 
     fn empty_state(&mut self, ui: &mut egui::Ui) {
