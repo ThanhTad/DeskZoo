@@ -492,6 +492,7 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
         .ok_or("Invalid config path")?
         .to_os_string();
     let mut previous = Instant::now();
+    let mut failures = 0_u32;
     let mut last_scan = previous;
     let mut last_windows = previous - Duration::from_secs(1);
     let mut last_icons = previous - Duration::from_secs(10);
@@ -567,7 +568,14 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
         }
         let elapsed = start.duration_since(previous).as_secs_f32();
         previous = start;
-        let input = overlay.input()?;
+        let input = match overlay.input() {
+            Ok(input) => input,
+            Err(error) => {
+                soft_fail(&mut failures, "input", &error)?;
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            }
+        };
         if input.quit {
             break;
         }
@@ -629,7 +637,14 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
         if last_windows.elapsed() >= Duration::from_millis(150)
             || input.active_window_id != last_focused_window_id
         {
-            let pools = overlay.windows(&desktop, &world.containers)?;
+            let pools = match overlay.windows(&desktop, &world.containers) {
+                Ok(pools) => pools,
+                Err(error) => {
+                    soft_fail(&mut failures, "windows", &error)?;
+                    last_windows = start;
+                    continue;
+                }
+            };
             let classes = if last_class_refresh.elapsed() >= Duration::from_secs(2) {
                 let mut classes = std::collections::HashMap::new();
                 for pool in &pools {
@@ -700,7 +715,11 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
             world.save_state_if_changed(&state_path)?;
             last_state_save = Instant::now();
         }
-        overlay.render(&world)?;
+        if let Err(error) = overlay.render(&world) {
+            soft_fail(&mut failures, "render", &error)?;
+        } else {
+            failures = 0;
+        }
         let frame = Duration::from_secs_f64(1. / app_config.fps as f64);
         if let Some(remaining) = frame.checked_sub(start.elapsed()) {
             std::thread::sleep(remaining);
@@ -733,20 +752,43 @@ fn run() -> platform::Result<()> {
     };
     run_daemon(daemon_args)
 }
+/// A failed Windows call (a menu opening at the wrong moment, say) should cost
+/// a frame, not the whole app. Log it, and only give up if it keeps failing.
+fn soft_fail(
+    failures: &mut u32,
+    what: &str,
+    error: &dyn std::fmt::Display,
+) -> platform::Result<()> {
+    *failures += 1;
+    if *failures <= 5 || *failures % 100 == 0 {
+        write_crash_log(&format!(
+            "recoverable {what} error #{failures}: {error}\n\n"
+        ));
+    }
+    if *failures > 300 {
+        return Err(format!("{what} kept failing: {error}").into());
+    }
+    Ok(())
+}
+
+fn write_crash_log(text: &str) {
+    use std::io::Write;
+    eprint!("{text}");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::env::temp_dir().join("deskzoo-crash.log"))
+    {
+        let _ = file.write_all(text.as_bytes());
+    }
+}
+
 /// The daemon has no console, so a panic would vanish without a trace. Keep a
 /// copy in the temp folder that can be sent along with a bug report.
 fn install_crash_log() {
     std::panic::set_hook(Box::new(|info| {
-        use std::io::Write;
         let text = format!("{info}\n{}\n\n", std::backtrace::Backtrace::force_capture());
-        eprint!("{text}");
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(std::env::temp_dir().join("deskzoo-crash.log"))
-        {
-            let _ = file.write_all(text.as_bytes());
-        }
+        write_crash_log(&text);
     }));
 }
 
