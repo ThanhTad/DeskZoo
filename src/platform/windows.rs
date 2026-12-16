@@ -371,8 +371,10 @@ fn autohide_taskbar_inset() -> i32 {
         if SHAppBarMessage(ABM_GETTASKBARPOS, &mut data) == 0 || data.uEdge != ABE_BOTTOM {
             return 0;
         }
-        // A hidden bar may report a sliver; fall back to the usual height.
-        (data.rc.bottom - data.rc.top).max(48)
+        // A hidden bar may report a sliver; fall back to the usual height,
+        // scaled for display zoom, plus a small margin.
+        let scale = windows_sys::Win32::UI::HiDpi::GetDpiForSystem() as i32;
+        (data.rc.bottom - data.rc.top).max(48 * scale / 96) + 4
     }
 }
 

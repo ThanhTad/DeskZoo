@@ -2337,3 +2337,57 @@ fn walkers_start_spread_along_the_floor() {
     assert!(spread > 800.0, "walkers clumped: spread {spread}");
     assert!(world.fish.iter().all(|f| f.screen_y == 876.0));
 }
+
+#[test]
+fn walkers_enter_a_chosen_window() {
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(1);
+    app.species[0].count = 12;
+    app.species[0].archetype = BehaviorArchetype::Walker;
+    let (config, species, counts) = app.runtime();
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        w: 1600,
+        h: 900,
+    };
+    let mut world =
+        World::new_with_counts(config, species, &counts, "/Desktop".into(), bounds).unwrap();
+    let window = Rect {
+        x: 500,
+        y: 200,
+        w: 500,
+        h: 400,
+    };
+    let pools = vec![WindowPool {
+        window_id: 7,
+        target_path: "/Desktop".into(),
+        bounds: window,
+        is_minimized: false,
+    }];
+    let stacking = vec![
+        ScreenWindow {
+            window_id: 0,
+            bounds,
+            is_desktop: true,
+        },
+        ScreenWindow {
+            window_id: 7,
+            bounds: window,
+            is_desktop: false,
+        },
+    ];
+    let mut inside = 0;
+    for step in 0..30_000 {
+        if step % 5 == 0 {
+            world.sync_pools(pools.clone(), bounds);
+            world.sync_visibility(&stacking);
+        }
+        world.step(0.1, 12, (-10_000.0, -10_000.0));
+        inside = inside.max(world.fish.iter().filter(|f| f.owner_window_id == 7).count());
+        if inside > 0 {
+            break;
+        }
+    }
+    assert!(inside > 0, "no walker ever entered the window");
+}

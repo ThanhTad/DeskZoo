@@ -431,8 +431,10 @@ pub fn steer(
     } else {
         (0., 0., false)
     };
-    if species.behavior == BehaviorArchetype::Walker {
-        // Gravity: pull firmly to the floor and damp vertical drift.
+    // Gravity holds a walker on the floor, except while it is travelling to or
+    // from a window or folder, which may sit above the floor.
+    if species.behavior == BehaviorArchetype::Walker && f.habitat_goal == HabitatGoal::Stay {
+        // Pull firmly to the floor and damp vertical drift.
         ay += ((bounds.y + bounds.h - 24) as f32 - f.screen_y) * 4.0 - f.vy * 3.0;
     }
     let target = (f.habitat_goal == HabitatGoal::Stay)
@@ -472,7 +474,10 @@ pub fn steer(
     }
     // A pet doing a non-moving idle action (sit, sleep) stays put and ignores
     // food and the cursor, unless it has an action made for that event.
-    if species.behavior == BehaviorArchetype::Walker && f.state != FishState::Evacuate {
+    if species.behavior == BehaviorArchetype::Walker
+        && f.state != FishState::Evacuate
+        && f.habitat_goal == HabitatGoal::Stay
+    {
         let event = match f.state {
             FishState::FleeCursor => Some("cursor"),
             FishState::SeekFood => Some("food"),
@@ -994,6 +999,49 @@ mod tests {
         );
         assert_eq!(fish.target_food_id, Some(1));
         assert_eq!(fish.state, FishState::SeekFood);
+    }
+
+    #[test]
+    fn walkers_can_leave_the_floor_to_reach_a_window() {
+        let desktop = WindowPool {
+            window_id: 0,
+            target_path: "/Desktop".into(),
+            bounds: Rect {
+                x: 0,
+                y: 0,
+                w: 1000,
+                h: 800,
+            },
+            is_minimized: false,
+        };
+        let mut species: Vec<Species> =
+            serde_json::from_str(include_str!("../../assets/species.json")).unwrap();
+        species[0].behavior = BehaviorArchetype::Walker;
+        let mut fish = fish_at(0, 100., 776., 0, "/Desktop");
+        fish.habitat_goal = HabitatGoal::DiveToChild;
+        let target = (400., 150.);
+        for _ in 0..600 {
+            steer(
+                &mut fish,
+                &species[0],
+                &Neighbors {
+                    fish: &[],
+                    species: &species,
+                    food: &[],
+                    tanks: &[0],
+                    pools: &[desktop.clone()],
+                },
+                desktop.bounds,
+                None,
+                50.,
+                260.,
+                30.,
+                Some((target.0, target.1, 1.0)),
+                0.05,
+            );
+        }
+        let distance = (fish.screen_x - target.0).hypot(fish.screen_y - target.1);
+        assert!(distance < 150., "walker stayed on the floor: {distance}");
     }
 
     #[test]
