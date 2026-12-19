@@ -2521,3 +2521,38 @@ fn walkers_roam_in_two_dimensions_without_leaving_the_screen() {
         max_y - min_y
     );
 }
+
+#[test]
+fn animals_can_stand_on_top_of_a_popup_but_not_inside_it() {
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(1);
+    app.species[0].archetype = BehaviorArchetype::Walker;
+    app.species[0].count = 3;
+    let (config, species, counts) = app.runtime();
+    let monitor = Rect {
+        x: 0,
+        y: 0,
+        w: 1920,
+        h: 1080,
+    };
+    let mut world =
+        World::new_with_counts(config, species, &counts, "/Desktop".into(), monitor).unwrap();
+    world.set_obstacles(vec![Rect {
+        x: 700,
+        y: 800,
+        w: 600,
+        h: 228,
+    }]);
+    // Feet on the top edge, a little above it, and well inside the block.
+    for (fish, y) in world.fish.iter_mut().zip([770.0, 780.0, 900.0]) {
+        fish.screen_x = 1000.0;
+        fish.screen_y = y;
+    }
+    world.push_out_of_obstacles(0.1);
+    assert_eq!(world.fish[0].screen_x, 1000.0, "standing above the block");
+    assert_eq!(world.fish[1].screen_x, 1000.0, "feet resting on the top edge, within a few pixels");
+    assert_ne!(
+        world.fish[2].screen_x, 1000.0,
+        "inside the block gets moved out"
+    );
+}

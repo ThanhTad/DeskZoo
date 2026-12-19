@@ -944,8 +944,11 @@ impl World {
         for block in &self.obstacles {
             let left = block.x as f32 - half;
             let right = (block.x + block.w) as f32 + half;
-            let top = block.y as f32 - 30.0;
-            let bottom = (block.y + block.h) as f32 + 30.0;
+            // A sprite spans 36 px above its anchor and 24 below. It is only
+            // covered when that span overlaps the block, so an animal whose feet
+            // are on the block's top edge can stand there.
+            let top = block.y as f32 - 18.0;
+            let bottom = (block.y + block.h) as f32 + 36.0;
             for fish in self.fish.iter_mut().filter(|fish| fish.depth == 0) {
                 if fish.screen_y < top
                     || fish.screen_y > bottom
