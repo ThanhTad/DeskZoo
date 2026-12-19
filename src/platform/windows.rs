@@ -1,6 +1,6 @@
 use super::*;
 use crate::core::damage::Damage;
-use crate::core::layout::{ease_edges, edges_of, rect_of, swim_rect, Edge};
+use crate::core::layout::{ease_edges, edge_of, edges_of, rect_of, swim_rect, touches_bar};
 use crate::core::pack;
 use crate::core::pixel;
 use crate::core::types::BehaviorArchetype;
@@ -358,52 +358,49 @@ pub fn virtual_bounds() -> Rect {
     }
 }
 
-/// Which edge of the primary monitor the taskbar sits on.
-fn taskbar_edge() -> Edge {
-    use windows_sys::Win32::UI::Shell::{
-        SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETTASKBARPOS, APPBARDATA,
+/// The taskbar window's current rectangle. An auto-hide taskbar slides mostly
+/// off screen when hidden, and this follows it.
+///
+/// This only reads window geometry. It must not ask the shell anything through
+/// `SHAppBarMessage`: that is a synchronous call into explorer, and while
+/// explorer shows a jump list or menu it can block the overlay for seconds.
+fn read_taskbar_rect(cache: &Cell<isize>) -> Option<Rect> {
+    let read = |hwnd: HWND| -> Option<Rect> {
+        let mut rect: RECT = unsafe { zeroed() };
+        (unsafe { GetWindowRect(hwnd, &mut rect) } != 0)
+            .then(|| rect_from_win32(rect))
+            .flatten()
     };
-    unsafe {
-        let mut data: APPBARDATA = zeroed();
-        data.cbSize = size_of::<APPBARDATA>() as u32;
-        if SHAppBarMessage(ABM_GETTASKBARPOS, &mut data) == 0 {
-            return Edge::Bottom;
-        }
-        match data.uEdge {
-            ABE_LEFT => Edge::Left,
-            ABE_RIGHT => Edge::Right,
-            ABE_TOP => Edge::Top,
-            ABE_BOTTOM => Edge::Bottom,
-            _ => Edge::Bottom,
+    let cached = cache.get() as HWND;
+    if !cached.is_null() {
+        if let Some(rect) = read(cached) {
+            return Some(rect);
         }
     }
-}
-
-/// Where the taskbar is on screen right now. An auto-hide taskbar slides
-/// mostly off screen when hidden, and this follows it.
-fn taskbar_rect() -> Option<Rect> {
     let name: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
-    unsafe {
-        let hwnd = FindWindowW(name.as_ptr(), null());
-        if hwnd.is_null() {
-            return None;
-        }
-        let mut rect: RECT = zeroed();
-        if GetWindowRect(hwnd, &mut rect) == 0 {
-            return None;
-        }
-        rect_from_win32(rect)
+    let hwnd = unsafe { FindWindowW(name.as_ptr(), null()) };
+    if hwnd.is_null() {
+        cache.set(0);
+        return None;
     }
+    cache.set(hwnd as isize);
+    read(hwnd)
 }
 
 /// Windows the shell opens next to the taskbar and that cover the floor.
-const TASKBAR_POPUP_CLASSES: [&str; 3] = [
+const TASKBAR_POPUP_CLASSES: [&str; 6] = [
     "TaskListThumbnailWnd",
     "TaskListOverlayWnd",
     "NotifyIconOverflowWindow",
+    "DV2ControlHost",
+    "TopLevelWindowForOverflowXamlIsland",
+    "Xaml_WindowedPopupClass",
 ];
 
-fn primary_monitor_rects() -> Result<(Rect, Edge)> {
+/// Shell windows that are part of the taskbar itself, never popups.
+const TASKBAR_OWN_CLASSES: [&str; 3] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman"];
+
+fn primary_monitor_rects() -> Result<Rect> {
     unsafe {
         let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
         if monitor.is_null() {
@@ -415,7 +412,7 @@ fn primary_monitor_rects() -> Result<(Rect, Edge)> {
             return Err(last_error());
         }
         let bounds = rect_from_win32(info.rcMonitor).ok_or("Invalid monitor dimensions")?;
-        Ok((bounds, taskbar_edge()))
+        Ok(bounds)
     }
 }
 
@@ -567,7 +564,7 @@ impl Drop for Dib {
 pub struct WindowsOverlay {
     hwnd: HWND,
     bounds: Rect,
-    taskbar_edge: Edge,
+    tray: Cell<isize>,
     eased: Cell<Option<[f32; 4]>>,
     eased_at: Cell<Instant>,
     /// Rectangle of a taskbar popup currently on screen, if any.
@@ -593,7 +590,7 @@ pub struct WindowsOverlay {
 impl WindowsOverlay {
     pub fn new() -> Result<Self> {
         unsafe {
-            let (bounds, edge) = primary_monitor_rects()?;
+            let bounds = primary_monitor_rects()?;
             let frame = Dib::new(bounds.w, bounds.h)?;
             let mask = Dib::new(MASK_SIZE, MASK_SIZE)?;
             let name = wide(OVERLAY_CLASS);
@@ -636,7 +633,7 @@ impl WindowsOverlay {
             Ok(Self {
                 hwnd,
                 bounds,
-                taskbar_edge: edge,
+                tray: Cell::new(0),
                 eased: Cell::new(None),
                 eased_at: Cell::new(Instant::now()),
                 popup: None,
@@ -708,8 +705,8 @@ impl WindowsOverlay {
     /// right now, eased so pets are lifted smoothly as it slides in or out.
     pub fn desktop_work_rect(&self) -> Rect {
         let mut obstacles = Vec::with_capacity(1);
-        if let Some(bar) = taskbar_rect() {
-            obstacles.push((self.taskbar_edge, bar));
+        if let Some(bar) = read_taskbar_rect(&self.tray) {
+            obstacles.push((edge_of(self.bounds, bar), bar));
         }
         let target = edges_of(swim_rect(self.bounds, &obstacles));
         let now = Instant::now();
@@ -1143,7 +1140,7 @@ impl OverlayRenderer for WindowsOverlay {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
             }
-            let (bounds, edge) = primary_monitor_rects()?;
+            let bounds = primary_monitor_rects()?;
             if bounds != self.bounds {
                 let frame = Dib::new(bounds.w, bounds.h)?;
                 if MoveWindow(self.hwnd, bounds.x, bounds.y, bounds.w, bounds.h, 0) == 0 {
@@ -1154,7 +1151,6 @@ impl OverlayRenderer for WindowsOverlay {
                 self.damage = Damage::default();
                 self.present_all = true;
             }
-            self.taskbar_edge = edge;
             let mut point = POINT { x: 0, y: 0 };
             if GetCursorPos(&mut point) == 0 {
                 return Err(last_error());
@@ -1491,6 +1487,7 @@ impl WindowTracker for WindowsOverlay {
             is_desktop: true,
         }];
         let mut popup: Option<Rect> = None;
+        let bar = read_taskbar_rect(&self.tray).map(|bar| (edge_of(self.bounds, bar), bar));
         for hwnd in top_level_windows().into_iter().rev() {
             if hwnd == self.hwnd || unsafe { IsWindowVisible(hwnd) } == 0 || is_cloaked(hwnd) {
                 continue;
@@ -1503,10 +1500,19 @@ impl WindowTracker for WindowsOverlay {
                 continue;
             };
             let class = window_class(hwnd);
-            if TASKBAR_POPUP_CLASSES
+            let known = TASKBAR_POPUP_CLASSES
+                .iter()
+                .any(|name| class.eq_ignore_ascii_case(name));
+            let beside_taskbar = !TASKBAR_OWN_CLASSES
                 .iter()
                 .any(|name| class.eq_ignore_ascii_case(name))
-            {
+                && (unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32) & WS_EX_TOPMOST != 0
+                && bar.is_some_and(|(edge, bar)| {
+                    touches_bar(edge, bar, bounds, 24)
+                        && (bounds.w as i64 * bounds.h as i64)
+                            < (self.bounds.w as i64 * self.bounds.h as i64) / 2
+                });
+            if known || beside_taskbar {
                 popup = Some(popup.map_or(bounds, |seen: Rect| {
                     let x = seen.x.min(bounds.x);
                     let y = seen.y.min(bounds.y);

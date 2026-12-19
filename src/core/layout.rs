@@ -11,6 +11,35 @@ pub enum Edge {
     Bottom,
 }
 
+/// Which side of the monitor a taskbar rectangle sits on, judged from its
+/// shape and position. Works for an auto-hide bar that is mostly off screen.
+pub fn edge_of(monitor: Rect, bar: Rect) -> Edge {
+    let (cx, cy) = (bar.x * 2 + bar.w, bar.y * 2 + bar.h);
+    let (mx, my) = (monitor.x * 2 + monitor.w, monitor.y * 2 + monitor.h);
+    if bar.w >= bar.h {
+        if cy < my {
+            Edge::Top
+        } else {
+            Edge::Bottom
+        }
+    } else if cx < mx {
+        Edge::Left
+    } else {
+        Edge::Right
+    }
+}
+
+/// Whether `rect` is up against the taskbar on its inner side, within `slack`
+/// pixels: how a jump list, thumbnail preview or flyout is placed.
+pub fn touches_bar(edge: Edge, bar: Rect, rect: Rect, slack: i32) -> bool {
+    match edge {
+        Edge::Bottom => (rect.y + rect.h - bar.y).abs() <= slack,
+        Edge::Top => (rect.y - (bar.y + bar.h)).abs() <= slack,
+        Edge::Left => (rect.x - (bar.x + bar.w)).abs() <= slack,
+        Edge::Right => (rect.x + rect.w - bar.x).abs() <= slack,
+    }
+}
+
 /// Anything covering less than this many pixels is ignored.
 const MIN_COVER: i32 = 6;
 
@@ -130,6 +159,62 @@ mod tests {
         w: 1920,
         h: 1080,
     };
+
+    #[test]
+    fn taskbar_edge_is_read_from_its_shape_even_when_hidden() {
+        let bar = |x, y, w, h| Rect { x, y, w, h };
+        assert_eq!(edge_of(MONITOR, bar(0, 1028, 1920, 52)), Edge::Bottom);
+        assert_eq!(
+            edge_of(MONITOR, bar(0, 1078, 1920, 52)),
+            Edge::Bottom,
+            "hidden"
+        );
+        assert_eq!(edge_of(MONITOR, bar(0, 0, 1920, 52)), Edge::Top);
+        assert_eq!(edge_of(MONITOR, bar(0, -50, 1920, 52)), Edge::Top, "hidden");
+        assert_eq!(edge_of(MONITOR, bar(0, 0, 64, 1080)), Edge::Left);
+        assert_eq!(edge_of(MONITOR, bar(1856, 0, 64, 1080)), Edge::Right);
+    }
+
+    #[test]
+    fn popups_are_recognised_by_sitting_against_the_taskbar() {
+        let bottom = Rect {
+            x: 0,
+            y: 1028,
+            w: 1920,
+            h: 52,
+        };
+        let jump_list = Rect {
+            x: 48,
+            y: 560,
+            w: 320,
+            h: 466,
+        };
+        assert!(touches_bar(Edge::Bottom, bottom, jump_list, 24));
+        let ordinary = Rect {
+            x: 300,
+            y: 100,
+            w: 800,
+            h: 600,
+        };
+        assert!(!touches_bar(Edge::Bottom, bottom, ordinary, 24));
+        let left = Rect {
+            x: 0,
+            y: 0,
+            w: 64,
+            h: 1080,
+        };
+        assert!(touches_bar(
+            Edge::Left,
+            left,
+            Rect {
+                x: 66,
+                y: 400,
+                w: 300,
+                h: 200
+            },
+            24
+        ));
+    }
 
     #[test]
     fn no_obstacle_means_the_whole_monitor() {
