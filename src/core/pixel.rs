@@ -21,6 +21,39 @@ const LEGS: [[&str; 3]; 2] = [
     ["...ofofo..ofofo.", "..ofo.ofo.ofofo.", "..oo...oooo..oo."],
 ];
 
+/// The 16x16 cat face used for the tray icon.
+pub const ICON: [&str; 16] = [
+    "................",
+    "..o..........o..",
+    "..oo........oo..",
+    "..opo......opo..",
+    "..oppo....oppo..",
+    "..offooooooffo..",
+    ".offffsffsffffo.",
+    ".offffsffsffffo.",
+    ".offeeffffeeffo.",
+    ".offeeffffeeffo.",
+    ".offfffppfffffo.",
+    ".offwwwoowwwffo.",
+    "..ofwwwwwwwwfo..",
+    "...oowwwwwwoo...",
+    ".....oooooo.....",
+    "................",
+];
+
+/// Color of one icon pixel, or `None` when transparent.
+pub fn icon_pixel(x: usize, y: usize) -> Option<[u8; 3]> {
+    match ICON.get(y)?.as_bytes().get(x)? {
+        b'o' => Some([0x3a, 0x24, 0x18]),
+        b'f' => Some([0xf4, 0xa2, 0x59]),
+        b's' => Some([0xbc, 0x6c, 0x25]),
+        b'w' => Some([0xff, 0xf4, 0xe0]),
+        b'e' => Some([0x1d, 0x3b, 0x2a]),
+        b'p' => Some([0xe8, 0x7a, 0x8a]),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pose {
     Walk,
@@ -97,6 +130,16 @@ pub fn cat_pixel(frame: usize, x: i32, y: i32, facing_left: bool) -> Option<[u8;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_icon_is_16_by_16_and_not_empty() {
+        assert!(ICON.iter().all(|row| row.len() == 16));
+        let drawn = (0..16)
+            .flat_map(|y| (0..16).map(move |x| (x, y)))
+            .filter(|&(x, y)| icon_pixel(x, y).is_some())
+            .count();
+        assert!(drawn > 100 && drawn < 256, "{drawn}");
+    }
 
     #[test]
     fn rows_have_full_width_and_flip_mirrors() {

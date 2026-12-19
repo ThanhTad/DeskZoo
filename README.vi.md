@@ -76,6 +76,10 @@ Mỗi thú có một file `pets/<tên thư mục>/pet.json` cạnh file cấu h�
 
 Thêm hành động bằng ảnh một hàng qua nút **Thêm hành động (PNG)**. Đổi tên thú trong UI không làm mất hình.
 
+## Tắt app
+
+Bấm chuột phải vào biểu tượng DeskZoo ở khay hệ thống (cạnh đồng hồ) rồi chọn **Thoát**. Menu này cũng mở cửa sổ cài đặt. Nếu không thấy biểu tượng, bấm mũi tên **^** để hiện các biểu tượng ẩn. Cũng có thể chạy `deskzoo.exe --stop` hoặc dùng nút dừng trong cửa sổ cài đặt.
+
 ## Dữ liệu
 
 | | Windows | Linux |
@@ -87,6 +91,7 @@ Thêm hành động bằng ảnh một hàng qua nút **Thêm hành động (PNG
 
 ```sh
 deskzoo --daemon [--config PATH] [--species PATH] [--debug-windows]
+deskzoo --stop
 ```
 
 `--species` nạp danh sách loài từ file (ví dụ `assets/themes/farm.json`) và **bỏ qua** danh sách trong cửa sổ cài đặt.

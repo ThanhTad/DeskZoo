@@ -736,8 +736,11 @@ fn run_daemon(_args: &[String]) -> platform::Result<()> {
 fn run() -> platform::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("Usage: deskzoo [--update | --daemon [--config PATH] [--species PATH] [--debug-windows]]\nRun without arguments to open the configuration window. Daemon mode supports Linux X11 and Windows.");
+        println!("Usage: deskzoo [--update | --stop | --daemon [--config PATH] [--species PATH] [--debug-windows]]\nRun without arguments to open the configuration window. Daemon mode supports Linux X11 and Windows.");
         return Ok(());
+    }
+    if args.as_slice() == ["--stop"] {
+        return deskzoo::core::daemon::stop().map_err(|error| error.to_string().into());
     }
     if args.as_slice() == ["--update"] {
         return deskzoo::core::updater::run_cli();

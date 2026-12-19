@@ -90,6 +90,10 @@ Each pet is a folder `pets/<name>/` next to the config file, containing `sheet.p
 
 Only one action runs per event, so give each event a single action. Renaming a pet in the app does not break its link to the sheet.
 
+## Quitting
+
+Right-click the DeskZoo icon in the notification area (next to the clock) and choose **Quit**. The menu also opens the settings window. If the icon is hidden, click the **^** arrow to show it. You can also run `deskzoo.exe --stop`, or use the stop button in the settings window.
+
 ## Where files live
 
 | | Windows | Linux |
@@ -101,6 +105,7 @@ Only one action runs per event, so give each event a single action. Renaming a p
 
 ```sh
 deskzoo --daemon [--config PATH] [--species PATH] [--debug-windows]
+deskzoo --stop
 ```
 
 `--species` loads the animals from a file, for example `assets/themes/farm.json`, and **ignores** the list in the settings window.

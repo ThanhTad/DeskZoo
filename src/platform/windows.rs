@@ -416,6 +416,145 @@ fn primary_monitor_rects() -> Result<Rect> {
     }
 }
 
+const TRAY_CALLBACK: u32 = WM_APP + 1;
+const TRAY_ID: u32 = 1;
+const MENU_SETTINGS: usize = 1;
+const MENU_QUIT: usize = 2;
+static TASKBAR_CREATED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// A 16x16 cat-face icon built from the pixel art in `core::pixel`.
+unsafe fn tray_icon() -> HICON {
+    unsafe {
+        let mut info: BITMAPINFO = zeroed();
+        info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        info.bmiHeader.biWidth = 16;
+        info.bmiHeader.biHeight = -16;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        let mut pixels = null_mut();
+        let color = CreateDIBSection(
+            null_mut(),
+            &info,
+            DIB_RGB_COLORS,
+            &mut pixels,
+            null_mut(),
+            0,
+        );
+        if color.is_null() || pixels.is_null() {
+            return null_mut();
+        }
+        let bytes = std::slice::from_raw_parts_mut(pixels as *mut u8, 16 * 16 * 4);
+        for y in 0..16 {
+            for x in 0..16 {
+                let at = (y * 16 + x) * 4;
+                let [r, g, b, a] =
+                    pixel::icon_pixel(x, y).map_or([0; 4], |[r, g, b]| [r, g, b, 255]);
+                bytes[at..at + 4].copy_from_slice(&[b, g, r, a]);
+            }
+        }
+        let mask = CreateBitmap(16, 16, 1, 1, null());
+        let icon_info = ICONINFO {
+            fIcon: 1,
+            xHotspot: 0,
+            yHotspot: 0,
+            hbmMask: mask,
+            hbmColor: color,
+        };
+        let icon = CreateIconIndirect(&icon_info);
+        DeleteObject(color);
+        DeleteObject(mask);
+        icon
+    }
+}
+
+unsafe fn tray_data(hwnd: HWND) -> windows_sys::Win32::UI::Shell::NOTIFYICONDATAW {
+    use windows_sys::Win32::UI::Shell::NOTIFYICONDATAW;
+    unsafe {
+        let mut data: NOTIFYICONDATAW = zeroed();
+        data.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+        data.hWnd = hwnd;
+        data.uID = TRAY_ID;
+        data
+    }
+}
+
+/// Puts the DeskZoo icon in the notification area so the app can be quit
+/// without Task Manager.
+unsafe fn add_tray_icon(hwnd: HWND) {
+    use windows_sys::Win32::UI::Shell::{
+        Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD,
+    };
+    unsafe {
+        let mut data = tray_data(hwnd);
+        data.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
+        data.uCallbackMessage = TRAY_CALLBACK;
+        data.hIcon = tray_icon();
+        for (slot, unit) in data.szTip.iter_mut().zip("DeskZoo".encode_utf16()) {
+            *slot = unit;
+        }
+        Shell_NotifyIconW(NIM_ADD, &data);
+        if !data.hIcon.is_null() {
+            DestroyIcon(data.hIcon);
+        }
+    }
+}
+
+unsafe fn remove_tray_icon(hwnd: HWND) {
+    use windows_sys::Win32::UI::Shell::{Shell_NotifyIconW, NIM_DELETE};
+    unsafe {
+        Shell_NotifyIconW(NIM_DELETE, &tray_data(hwnd));
+    }
+}
+
+/// Right-click menu of the tray icon. Returns true when the app should quit.
+unsafe fn show_tray_menu(hwnd: HWND) -> bool {
+    unsafe {
+        let mut at: POINT = zeroed();
+        GetCursorPos(&mut at);
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return false;
+        }
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            MENU_SETTINGS,
+            wide("Settings / Cài đặt").as_ptr(),
+        );
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            MENU_QUIT,
+            wide("Quit DeskZoo / Thoát").as_ptr(),
+        );
+        // The menu closes only when the window is in the foreground.
+        SetForegroundWindow(hwnd);
+        let choice = TrackPopupMenu(
+            menu,
+            TPM_RIGHTBUTTON | TPM_RETURNCMD,
+            at.x,
+            at.y,
+            0,
+            hwnd,
+            null(),
+        );
+        DestroyMenu(menu);
+        PostMessageW(hwnd, WM_NULL, 0, 0);
+        match choice as usize {
+            MENU_SETTINGS => {
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ =
+                        std::process::Command::new(exe.with_file_name("deskzoo-ui.exe")).spawn();
+                }
+                false
+            }
+            MENU_QUIT => true,
+            _ => false,
+        }
+    }
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
@@ -437,11 +576,32 @@ unsafe extern "system" fn window_proc(
         }
         WM_CLOSE => {
             flush_shutdown_state(hwnd);
+            remove_tray_icon(hwnd);
             PostQuitMessage(0);
             0
         }
         WM_DESTROY => {
+            remove_tray_icon(hwnd);
             PostQuitMessage(0);
+            0
+        }
+        TRAY_CALLBACK => {
+            if matches!(
+                (lparam & 0xffff) as u32,
+                WM_RBUTTONUP | WM_LBUTTONUP | WM_CONTEXTMENU
+            ) && show_tray_menu(hwnd)
+            {
+                flush_shutdown_state(hwnd);
+                remove_tray_icon(hwnd);
+                PostQuitMessage(0);
+            }
+            0
+        }
+        // Explorer restarted: its notification area is empty again.
+        _ if message != 0
+            && message == TASKBAR_CREATED.load(std::sync::atomic::Ordering::Relaxed) =>
+        {
+            add_tray_icon(hwnd);
             0
         }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
@@ -627,6 +787,11 @@ impl WindowsOverlay {
             if hwnd.is_null() {
                 return Err(last_error());
             }
+            TASKBAR_CREATED.store(
+                RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            add_tray_icon(hwnd);
             SetBkMode(mask.dc, OPAQUE as i32);
             SetBkColor(mask.dc, 0);
             SetTextColor(mask.dc, 0x00ff_ffff);

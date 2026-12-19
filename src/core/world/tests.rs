@@ -2550,7 +2550,10 @@ fn animals_can_stand_on_top_of_a_popup_but_not_inside_it() {
     }
     world.push_out_of_obstacles(0.1);
     assert_eq!(world.fish[0].screen_x, 1000.0, "standing above the block");
-    assert_eq!(world.fish[1].screen_x, 1000.0, "feet resting on the top edge, within a few pixels");
+    assert_eq!(
+        world.fish[1].screen_x, 1000.0,
+        "feet resting on the top edge, within a few pixels"
+    );
     assert_ne!(
         world.fish[2].screen_x, 1000.0,
         "inside the block gets moved out"
