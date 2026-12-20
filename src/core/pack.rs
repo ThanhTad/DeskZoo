@@ -121,7 +121,7 @@ impl Pack {
         }
     }
 
-    fn load(dir: &std::path::Path) -> Option<Self> {
+    pub(crate) fn load(dir: &std::path::Path) -> Option<Self> {
         let manifest: Manifest =
             serde_json::from_slice(&std::fs::read(dir.join("pet.json")).ok()?).ok()?;
         let [w, h] = manifest.frame;

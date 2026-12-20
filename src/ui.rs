@@ -795,6 +795,28 @@ enum VersionStatus {
     Error(String),
 }
 
+/// Draws one frame of a library animal at `size` screen pixels per art pixel.
+fn paint_library_frame(
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    animal: &deskzoo::core::library::Builtin,
+    frame: usize,
+    size: f32,
+) {
+    for y in 0..12 {
+        for x in 0..16 {
+            if let Some([r, g, b]) = animal.pixel(frame, x, y) {
+                let min = origin + egui::vec2(x as f32, y as f32) * size;
+                painter.rect_filled(
+                    egui::Rect::from_min_size(min, egui::Vec2::splat(size)),
+                    0.0,
+                    egui::Color32::from_rgb(r, g, b),
+                );
+            }
+        }
+    }
+}
+
 /// Modern minimalism: neutral surfaces, one accent, no shadows or motion.
 fn apply_style(ctx: &egui::Context) {
     let rgb = egui::Color32::from_rgb;
@@ -830,6 +852,7 @@ fn apply_style(ctx: &egui::Context) {
             v.popup_shadow = egui::Shadow::NONE;
             v.selection.bg_fill = accent.gamma_multiply(0.16);
             v.selection.stroke = egui::Stroke::new(1.0_f32, accent);
+            v.hyperlink_color = accent;
             v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, line);
             v.widgets.noninteractive.fg_stroke.color = ink;
             for w in [
@@ -1077,6 +1100,48 @@ impl FishUi {
         }
     }
 
+    /// Adds (or selects) the animal whose sprite pack lives in `folder`.
+    fn register_pet(&mut self, display: String, folder: String) {
+        // Adding again only replaces the art.
+        if let Some(i) = self
+            .config
+            .species
+            .iter()
+            .position(|s| s.pet_key() == folder)
+        {
+            self.selected = i;
+            return;
+        }
+        let mut pet = AppConfig::default().species[0].clone();
+        pet.pet = Some(folder);
+        pet.name = display;
+        pet.count = 1;
+        pet.scale = 1.0;
+        pet.speed = 1.0;
+        pet.extra_rows.clear();
+        pet.active_hours = [0, 23];
+        pet.archetype = BehaviorArchetype::Walker;
+        self.config.species.push(pet);
+        self.selected = self.config.species.len() - 1;
+        self.inspector_tab = 0;
+    }
+
+    fn add_library_pet(&mut self, index: usize) {
+        let Some(pets) = self.path.parent().map(|p| p.join("pets")) else {
+            return;
+        };
+        let Some(animal) = deskzoo::core::library::all().get(index) else {
+            return;
+        };
+        match deskzoo::core::library::install(&pets, animal) {
+            Ok(folder) => {
+                let vi = self.config.language == "vi";
+                self.register_pet(animal.name(vi).to_string(), folder);
+            }
+            Err(error) => self.status = Some(Status::Error(error.to_string())),
+        }
+    }
+
     fn add_pet(&mut self) {
         let picked = rfd::FileDialog::new()
             .add_filter("PNG", &["png"])
@@ -1086,24 +1151,7 @@ impl FishUi {
             return;
         };
         match deskzoo::core::pack::import(&pets, &sheet) {
-            Ok(name) => {
-                // Re-importing only replaces the art.
-                if let Some(i) = self.config.species.iter().position(|s| s.pet_key() == name) {
-                    self.selected = i;
-                    return;
-                }
-                let mut pet = AppConfig::default().species[0].clone();
-                pet.pet = Some(name.clone());
-                pet.name = name;
-                pet.count = 1;
-                pet.scale = 1.0;
-                pet.speed = 1.0;
-                pet.extra_rows.clear();
-                pet.active_hours = [0, 23];
-                pet.archetype = BehaviorArchetype::Walker;
-                self.config.species.push(pet);
-                self.selected = self.config.species.len() - 1;
-            }
+            Ok(name) => self.register_pet(name.clone(), name),
             Err(error) => self.status = Some(Status::Error(error.to_string())),
         }
     }
@@ -1432,27 +1480,67 @@ impl FishUi {
     fn empty_state(&mut self, ui: &mut egui::Ui) {
         let vi = self.config.language == "vi";
         let text = |v: &'static str, e: &'static str| if vi { v } else { e };
+        let (mut library, mut png, mut characters) = (None, false, false);
         ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.3);
-            ui.heading(text("Chưa có con nào", "No animals yet"));
+            ui.add_space((ui.available_height() * 0.16).max(8.0));
+            ui.heading(text("Chọn bạn đồng hành đầu tiên", "Pick your first pet"));
             ui.label(text(
-                "Thêm một ảnh PNG, mỗi hàng là một hành động.",
-                "Add a PNG sheet with one action per row.",
+                "Thêm bằng một cú bấm. Đổi hoặc thêm con khác sau cũng được.",
+                "One click to add. You can change it or add more later.",
             ));
-            ui.add_space(12.0);
+            ui.add_space(16.0);
+            let animals = deskzoo::core::library::all();
+            let card = 140.0;
+            ui.horizontal(|ui| {
+                let total = animals.len() as f32 * (card + 14.0);
+                ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
+                for (index, animal) in animals.iter().enumerate() {
+                    ui.group(|ui| {
+                        ui.set_width(card);
+                        ui.vertical_centered(|ui| {
+                            let size = 6.0;
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(16.0 * size, 12.0 * size),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().rect_filled(
+                                rect.expand(6.0),
+                                8.0,
+                                ui.visuals().faint_bg_color,
+                            );
+                            paint_library_frame(ui.painter(), rect.min, animal, 0, size);
+                            ui.label(animal.name(vi));
+                            if ui.button(text("Thêm", "Add")).clicked() {
+                                library = Some(index);
+                            }
+                        });
+                    });
+                }
+            });
+            ui.add_space(18.0);
+            ui.weak(text("Hoặc", "Or"));
             if ui
-                .button(I18n(&self.config.language).tr(Key::AddPet))
+                .link(text("dùng ảnh PNG của bạn", "use your own PNG sheet"))
                 .clicked()
             {
-                self.add_pet();
+                png = true;
             }
             if ui
-                .link(text("Hoặc tạo thú từ ký tự", "Or make one from characters"))
+                .link(text("tạo thú từ ký tự", "build one from characters"))
                 .clicked()
             {
-                self.add_character_species();
+                characters = true;
             }
         });
+        if let Some(index) = library {
+            self.add_library_pet(index);
+        }
+        if png {
+            self.add_pet();
+        }
+        if characters {
+            self.add_character_species();
+        }
     }
 
     fn species_list(&mut self, ui: &mut egui::Ui) {
@@ -1470,6 +1558,26 @@ impl FishUi {
             .clicked()
         {
             self.add_character_species();
+        }
+        let vi = language == "vi";
+        let mut library = None;
+        ui.menu_button(
+            if vi {
+                "Thư viện thú ▾"
+            } else {
+                "Pet library ▾"
+            },
+            |ui| {
+                for (index, animal) in deskzoo::core::library::all().iter().enumerate() {
+                    if ui.button(animal.name(vi)).clicked() {
+                        library = Some(index);
+                        ui.close();
+                    }
+                }
+            },
+        );
+        if let Some(index) = library {
+            self.add_library_pet(index);
         }
         ui.separator();
         let rows = (ui.available_height() - 40.0).max(60.0);

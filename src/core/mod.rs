@@ -3,6 +3,7 @@ pub mod config;
 pub mod daemon;
 pub mod damage;
 pub mod layout;
+pub mod library;
 pub mod pack;
 pub mod physics;
 pub mod pixel;
