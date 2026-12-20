@@ -8,6 +8,11 @@ use std::{
 };
 
 const UPDATES_ENABLED: bool = false;
+
+/// Whether this build can check for and install updates.
+pub fn enabled() -> bool {
+    UPDATES_ENABLED
+}
 const RELEASE_API: &str = "https://api.github.com/repos/khoai-tay-lab/khoai-fish/releases/latest";
 
 #[derive(Deserialize)]

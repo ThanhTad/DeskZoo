@@ -252,16 +252,6 @@ fn archetype_name(lang: &str, archetype: BehaviorArchetype) -> &'static str {
     I18n(lang).tr(key)
 }
 
-fn compact_tab_name(lang: &str, index: usize) -> &'static str {
-    const EN: [&str; 4] = ["Animals", "Apps", "Effects", "System"];
-    const VI: [&str; 4] = ["Thú", "Ứng dụng", "Hiệu ứng", "Hệ thống"];
-    if lang == "en" {
-        EN[index]
-    } else {
-        VI[index]
-    }
-}
-
 #[cfg(target_os = "linux")]
 fn scan_font(name: &str) -> Option<PathBuf> {
     let mut directories = vec![PathBuf::from("/usr/share/fonts")];
@@ -817,24 +807,32 @@ fn paint_library_frame(
     }
 }
 
-/// Modern minimalism: neutral surfaces, one accent, no shadows or motion.
+/// Onyx: near-black surfaces, one cool silver-blue accent, no glow, no motion.
+mod onyx {
+    use eframe::egui::Color32;
+    pub const RAIL: Color32 = Color32::from_rgb(10, 10, 12);
+    pub const BG: Color32 = Color32::from_rgb(15, 15, 18);
+    pub const SURFACE: Color32 = Color32::from_rgb(23, 23, 27);
+    pub const RAISED: Color32 = Color32::from_rgb(32, 32, 38);
+    pub const LINE: Color32 = Color32::from_rgb(40, 40, 47);
+    pub const TEXT: Color32 = Color32::from_rgb(232, 232, 236);
+    pub const MUTED: Color32 = Color32::from_rgb(139, 139, 150);
+    pub const ACCENT: Color32 = Color32::from_rgb(167, 177, 214);
+    pub const ERROR: Color32 = Color32::from_rgb(229, 114, 111);
+    pub const WARN: Color32 = Color32::from_rgb(217, 164, 65);
+}
+
 fn apply_style(ctx: &egui::Context) {
-    let rgb = egui::Color32::from_rgb;
+    ctx.set_theme(egui::Theme::Dark);
     for theme in [egui::Theme::Light, egui::Theme::Dark] {
-        let dark = theme == egui::Theme::Dark;
-        let pick = |light, night| if dark { night } else { light };
-        let surface = pick(rgb(255, 255, 255), rgb(30, 31, 34));
-        let subtle = pick(rgb(244, 244, 245), rgb(42, 43, 47));
-        let line = pick(rgb(228, 228, 231), rgb(58, 59, 64));
-        let ink = pick(rgb(24, 24, 27), rgb(236, 236, 238));
-        let accent = pick(rgb(37, 99, 235), rgb(122, 162, 247));
         ctx.style_mut_of(theme, |style| {
             style.animation_time = 0.0;
-            style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-            style.spacing.button_padding = egui::vec2(12.0, 6.0);
-            style.spacing.interact_size.y = 30.0;
+            style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+            style.spacing.button_padding = egui::vec2(14.0, 7.0);
+            style.spacing.interact_size.y = 32.0;
+            style.spacing.slider_width = 160.0;
             for (kind, size) in [
-                (egui::TextStyle::Heading, 18.0),
+                (egui::TextStyle::Heading, 20.0),
                 (egui::TextStyle::Body, 14.0),
                 (egui::TextStyle::Button, 14.0),
                 (egui::TextStyle::Small, 12.0),
@@ -844,17 +842,22 @@ fn apply_style(ctx: &egui::Context) {
                 }
             }
             let v = &mut style.visuals;
-            v.panel_fill = surface;
-            v.window_fill = surface;
-            v.extreme_bg_color = subtle;
-            v.faint_bg_color = subtle;
+            v.dark_mode = true;
+            v.override_text_color = Some(onyx::TEXT);
+            v.panel_fill = onyx::BG;
+            v.window_fill = onyx::SURFACE;
+            v.extreme_bg_color = onyx::SURFACE;
+            v.faint_bg_color = onyx::SURFACE;
+            v.window_stroke = egui::Stroke::new(1.0_f32, onyx::LINE);
             v.window_shadow = egui::Shadow::NONE;
             v.popup_shadow = egui::Shadow::NONE;
-            v.selection.bg_fill = accent.gamma_multiply(0.16);
-            v.selection.stroke = egui::Stroke::new(1.0_f32, accent);
-            v.hyperlink_color = accent;
-            v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, line);
-            v.widgets.noninteractive.fg_stroke.color = ink;
+            v.hyperlink_color = onyx::ACCENT;
+            v.error_fg_color = onyx::ERROR;
+            v.warn_fg_color = onyx::WARN;
+            v.selection.bg_fill = onyx::ACCENT.gamma_multiply(0.28);
+            v.selection.stroke = egui::Stroke::new(1.0_f32, onyx::ACCENT);
+            v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, onyx::LINE);
+            v.widgets.noninteractive.fg_stroke.color = onyx::TEXT;
             for w in [
                 &mut v.widgets.inactive,
                 &mut v.widgets.hovered,
@@ -862,15 +865,62 @@ fn apply_style(ctx: &egui::Context) {
                 &mut v.widgets.open,
             ] {
                 w.corner_radius = 8.into();
-                w.bg_fill = subtle;
-                w.weak_bg_fill = subtle;
-                w.fg_stroke.color = ink;
+                w.bg_fill = onyx::SURFACE;
+                w.weak_bg_fill = onyx::SURFACE;
+                w.fg_stroke.color = onyx::TEXT;
                 w.expansion = 0.0;
             }
-            v.widgets.inactive.bg_stroke = egui::Stroke::NONE;
-            v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, line);
+            v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, onyx::LINE);
+            v.widgets.hovered.bg_fill = onyx::RAISED;
+            v.widgets.hovered.weak_bg_fill = onyx::RAISED;
+            v.widgets.hovered.bg_stroke = egui::Stroke::new(1.0_f32, onyx::MUTED);
+            v.widgets.active.bg_fill = onyx::RAISED;
+            v.widgets.active.weak_bg_fill = onyx::RAISED;
         });
     }
+}
+
+/// A small, muted, upper-case label that opens a group of settings.
+fn section_title(ui: &mut egui::Ui, title: &str) {
+    ui.label(
+        egui::RichText::new(title.to_uppercase())
+            .size(12.0)
+            .color(onyx::MUTED)
+            .strong(),
+    );
+    ui.add_space(2.0);
+}
+
+/// One row of the navigation rail.
+fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
+    if selected || response.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            8.0,
+            if selected {
+                onyx::RAISED
+            } else {
+                onyx::SURFACE
+            },
+        );
+    }
+    if selected {
+        let bar = egui::Rect::from_min_size(
+            rect.left_center() + egui::vec2(0.0, -9.0),
+            egui::vec2(3.0, 18.0),
+        );
+        ui.painter().rect_filled(bar, 2.0, onyx::ACCENT);
+    }
+    ui.painter().text(
+        rect.left_center() + egui::vec2(18.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(15.0),
+        if selected { onyx::TEXT } else { onyx::MUTED },
+    );
+    response
 }
 
 struct PetDraft {
@@ -1547,37 +1597,37 @@ impl FishUi {
         let language = self.config.language.clone();
         let t = I18n(&language);
         let full = egui::vec2(ui.available_width(), 30.0);
-        if ui
-            .add_sized(full, egui::Button::new(t.tr(Key::AddPet)))
-            .clicked()
-        {
-            self.add_pet();
-        }
-        if ui
-            .add_sized(full, egui::Button::new(t.tr(Key::AddSpecies)))
-            .clicked()
-        {
-            self.add_character_species();
-        }
         let vi = language == "vi";
-        let mut library = None;
-        ui.menu_button(
-            if vi {
-                "Thư viện thú ▾"
-            } else {
-                "Pet library ▾"
-            },
-            |ui| {
+        let (mut library, mut png, mut characters) = (None, false, false);
+        ui.scope(|ui| {
+            ui.set_min_width(full.x);
+            ui.menu_button(if vi { "+  Thêm thú" } else { "+  Add pet" }, |ui| {
+                ui.set_min_width(170.0);
                 for (index, animal) in deskzoo::core::library::all().iter().enumerate() {
                     if ui.button(animal.name(vi)).clicked() {
                         library = Some(index);
                         ui.close();
                     }
                 }
-            },
-        );
+                ui.separator();
+                if ui.button(t.tr(Key::AddPet)).clicked() {
+                    png = true;
+                    ui.close();
+                }
+                if ui.button(t.tr(Key::AddSpecies)).clicked() {
+                    characters = true;
+                    ui.close();
+                }
+            });
+        });
         if let Some(index) = library {
             self.add_library_pet(index);
+        }
+        if png {
+            self.add_pet();
+        }
+        if characters {
+            self.add_character_species();
         }
         ui.separator();
         let rows = (ui.available_height() - 40.0).max(60.0);
@@ -1615,7 +1665,11 @@ impl FishUi {
             t.tr(Key::PrioritizeFrequent),
         );
         ui.separator();
-        ui.heading(t.tr(Key::DetectedApps));
+        ui.label(
+            egui::RichText::new(t.tr(Key::DetectedApps))
+                .size(15.0)
+                .strong(),
+        );
         if self.detected_classes.is_empty() {
             ui.label(t.tr(Key::NoApps));
         }
@@ -1699,7 +1753,11 @@ impl FishUi {
             self.config.allowed_app_classes.remove(index);
         }
         ui.separator();
-        ui.heading(t.tr(Key::PriorityFolders));
+        ui.label(
+            egui::RichText::new(t.tr(Key::PriorityFolders))
+                .size(15.0)
+                .strong(),
+        );
         if ui.button(t.tr(Key::AddFolder)).clicked() {
             if let Some(path) = rfd::FileDialog::new()
                 .set_title(t.tr(Key::AddFolder))
@@ -1834,6 +1892,18 @@ impl FishUi {
             t.tr(Key::CurrentVersion),
             env!("CARGO_PKG_VERSION")
         ));
+        if !updater::enabled() {
+            let vi = self.config.language == "vi";
+            ui.colored_label(
+                onyx::MUTED,
+                if vi {
+                    "Tự cập nhật đang tắt. Tải bản mới ở trang Releases trên GitHub."
+                } else {
+                    "Auto-update is off. Get new versions from the Releases page on GitHub."
+                },
+            );
+            return;
+        }
         match &self.version_status {
             VersionStatus::Idle => {}
             VersionStatus::Checking => {
@@ -2050,7 +2120,8 @@ impl eframe::App for FishUi {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        if self.tab == 3 && matches!(self.version_status, VersionStatus::Idle) {
+        if self.tab == 2 && updater::enabled() && matches!(self.version_status, VersionStatus::Idle)
+        {
             self.check_version();
         }
         if self.version_rx.is_some() {
@@ -2092,130 +2163,166 @@ impl eframe::App for FishUi {
             }
             self.last_notice_check = Instant::now();
         }
-        egui::TopBottomPanel::top("top").show(ctx, |ui| {
-            let width = ui.available_width();
-            let compact = width < 900.0;
-            ui.horizontal(|ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2((width - 163.0).max(1.0), 27.0),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.heading("DeskZoo");
-                        ui.add_space(12.0);
-                        for (index, key) in [Key::Aquarium, Key::Apps, Key::Effects, Key::System]
-                            .iter()
-                            .enumerate()
-                        {
-                            let title = if compact {
-                                compact_tab_name(&self.config.language, index)
-                            } else {
-                                I18n(&self.config.language).tr(*key)
-                            };
-                            if ui.selectable_label(self.tab == index, title).clicked() {
-                                self.tab = index;
+        let vi = self.config.language == "vi";
+        let pages = [
+            if vi { "Thú" } else { "Pets" },
+            if vi { "Thế giới" } else { "World" },
+            if vi { "Hệ thống" } else { "System" },
+        ];
+        egui::SidePanel::left("rail")
+            .exact_width(212.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(onyx::RAIL)
+                    .inner_margin(egui::Margin::symmetric(14, 18))
+                    .stroke(egui::Stroke::new(1.0_f32, onyx::LINE)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+                    for y in 0..16 {
+                        for x in 0..16 {
+                            if let Some([r, g, b]) = deskzoo::core::pixel::icon_pixel(x, y) {
+                                let cell = egui::Rect::from_min_size(
+                                    rect.min + egui::vec2(x as f32, y as f32) * 1.75,
+                                    egui::Vec2::splat(1.75),
+                                );
+                                ui.painter().rect_filled(
+                                    cell,
+                                    0.0,
+                                    egui::Color32::from_rgb(r, g, b),
+                                );
                             }
                         }
-                    },
-                );
-                ui.allocate_ui_with_layout(
-                    egui::vec2(155.0, 27.0),
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        if ui
-                            .selectable_label(self.config.language == "en", "EN")
-                            .clicked()
-                        {
-                            self.config.language = "en".into();
-                        }
-                        ui.label("/");
-                        if ui
-                            .selectable_label(self.config.language == "vi", "VI")
-                            .clicked()
-                        {
-                            self.config.language = "vi".into();
-                        }
-                    },
-                );
-            });
-        });
-        egui::TopBottomPanel::bottom("bottom").show(ctx, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                let language = self.config.language.clone();
-                let t = I18n(&language);
-                let (fill, ink) = (ui.visuals().text_color(), ui.visuals().panel_fill);
-                let save = egui::RichText::new(t.tr(Key::SaveApply)).color(ink);
-                if ui
-                    .add_enabled(dirty, egui::Button::new(save).fill(fill))
-                    .clicked()
-                {
-                    self.confirm_apply = true;
-                }
-                if ui.button(t.tr(Key::Reset)).clicked() {
-                    match config::load_or_create(&self.path) {
-                        Ok(saved) => {
-                            self.config = saved;
-                            self.selected = self
-                                .selected
-                                .min(self.config.species.len().saturating_sub(1));
-                            self.saved_json =
-                                serde_json::to_string(&self.config).unwrap_or_default();
-                            self.sandbox.reset();
-                            self.status = None;
-                        }
-                        Err(error) => self.set_error(error.to_string()),
                     }
-                }
-                if let Some(status) = &self.status {
-                    let t = I18n(&self.config.language);
-                    let message = match status {
-                        Status::Saved => format!("{} {}", t.tr(Key::Saved), self.path.display()),
-                        Status::State(key) => t.tr(*key).to_owned(),
-                        Status::Error(error) => format!("{}: {error}", t.tr(Key::Error)),
-                        Status::SavedWithError(error) => format!(
-                            "{} {}; {}: {error}",
-                            t.tr(Key::Saved),
-                            self.path.display(),
-                            t.tr(Key::Error)
-                        ),
-                        Status::Migrated => t.tr(Key::ConfigMigrated).to_owned(),
-                        Status::BackedUp(path) => {
-                            format!("{} {}", t.tr(Key::ConfigBackedUp), path.display())
-                        }
-                    };
-                    let color = if matches!(status, Status::Error(_) | Status::SavedWithError(_)) {
-                        ui.visuals().error_fg_color
-                    } else if matches!(status, Status::BackedUp(_)) {
-                        ui.visuals().warn_fg_color
-                    } else {
-                        ui.visuals().weak_text_color()
-                    };
-                    ui.add(egui::Label::new(egui::RichText::new(&message).color(color)).truncate())
-                        .on_hover_text(&message);
-                } else {
-                    if dirty {
-                        let vi = self.config.language == "vi";
-                        ui.label(if vi {
-                            "Có thay đổi chưa lưu"
-                        } else {
-                            "Unsaved changes"
-                        });
-                    }
-                }
-            });
-            ui.add_space(4.0);
-        });
-        egui::CentralPanel::default().show(ctx, |ui| {
-            if self.tab == 0 {
-                self.aquarium(ui);
-            } else {
-                egui::ScrollArea::vertical().show(ui, |ui| match self.tab {
-                    1 => self.apps(ui),
-                    2 => self.effects(ui),
-                    _ => self.system(ui),
+                    ui.heading("DeskZoo");
                 });
-            }
-        });
+                ui.add_space(22.0);
+                for (index, name) in pages.iter().enumerate() {
+                    if nav_item(ui, self.tab == index, name).clicked() {
+                        self.tab = index;
+                    }
+                }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.horizontal(|ui| {
+                        for (code, label) in [("vi", "VI"), ("en", "EN")] {
+                            if ui
+                                .selectable_label(self.config.language == code, label)
+                                .clicked()
+                            {
+                                self.config.language = code.into();
+                            }
+                        }
+                    });
+                });
+            });
+        egui::TopBottomPanel::top("header")
+            .exact_height(64.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(onyx::BG)
+                    .inner_margin(egui::Margin::symmetric(24, 14))
+                    .stroke(egui::Stroke::NONE),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.heading(pages[self.tab.min(pages.len() - 1)]);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let language = self.config.language.clone();
+                        let t = I18n(&language);
+                        if dirty {
+                            let save = egui::RichText::new(t.tr(Key::SaveApply)).color(onyx::BG);
+                            if ui.add(egui::Button::new(save).fill(onyx::TEXT)).clicked() {
+                                self.confirm_apply = true;
+                            }
+                            if ui.button(t.tr(Key::Reset)).clicked() {
+                                match config::load_or_create(&self.path) {
+                                    Ok(saved) => {
+                                        self.config = saved;
+                                        self.selected = self
+                                            .selected
+                                            .min(self.config.species.len().saturating_sub(1));
+                                        self.saved_json =
+                                            serde_json::to_string(&self.config).unwrap_or_default();
+                                        self.sandbox.reset();
+                                        self.status = None;
+                                    }
+                                    Err(error) => self.set_error(error.to_string()),
+                                }
+                            }
+                            ui.colored_label(
+                                onyx::WARN,
+                                if vi {
+                                    "● Có thay đổi chưa lưu"
+                                } else {
+                                    "● Unsaved changes"
+                                },
+                            );
+                        } else if let Some(status) = &self.status {
+                            let message = match status {
+                                Status::Saved => t.tr(Key::Saved).to_owned(),
+                                Status::State(key) => t.tr(*key).to_owned(),
+                                Status::Error(error) => format!("{}: {error}", t.tr(Key::Error)),
+                                Status::SavedWithError(error) => {
+                                    format!("{}; {}: {error}", t.tr(Key::Saved), t.tr(Key::Error))
+                                }
+                                Status::Migrated => t.tr(Key::ConfigMigrated).to_owned(),
+                                Status::BackedUp(path) => {
+                                    format!("{} {}", t.tr(Key::ConfigBackedUp), path.display())
+                                }
+                            };
+                            let color = match status {
+                                Status::Error(_) | Status::SavedWithError(_) => onyx::ERROR,
+                                Status::BackedUp(_) => onyx::WARN,
+                                _ => onyx::MUTED,
+                            };
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&message).color(color))
+                                    .truncate(),
+                            )
+                            .on_hover_text(&message);
+                        }
+                    });
+                });
+            });
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(onyx::BG)
+                    .inner_margin(egui::Margin::symmetric(24, 0)),
+            )
+            .show(ctx, |ui| match self.tab {
+                0 => self.aquarium(ui),
+                1 => {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.add_space(8.0);
+                            section_title(
+                                ui,
+                                if vi {
+                                    "Nơi thú đi qua"
+                                } else {
+                                    "Where pets go"
+                                },
+                            );
+                            self.apps(ui);
+                            ui.add_space(28.0);
+                            section_title(ui, if vi { "Hiệu ứng" } else { "Effects" });
+                            self.effects(ui);
+                        });
+                }
+                _ => {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.add_space(8.0);
+                            self.system(ui)
+                        });
+                }
+            });
         if self.confirm_apply {
             let mut confirm = false;
             let mut cancel = false;
