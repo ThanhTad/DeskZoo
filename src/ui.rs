@@ -515,7 +515,13 @@ fn paint_preview_fish(
 }
 
 fn form_label(ui: &mut egui::Ui, text: &str) {
-    ui.add_sized([126.0, 22.0], egui::Label::new(text).wrap());
+    ui.allocate_ui_with_layout(
+        egui::vec2(126.0, 24.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.add(egui::Label::new(egui::RichText::new(text).color(onyx::MUTED)).truncate());
+        },
+    );
 }
 
 const TAIL_GLYPHS: &[&str] = &["◢", "◣", "◀", "◁", "«", "<", ">", "⮜", "⯇", "~", "≈"];
@@ -880,6 +886,43 @@ fn apply_style(ctx: &egui::Context) {
     }
 }
 
+/// A small picture of an animal for the list: its sprite when it has one,
+/// otherwise a dot in its color.
+fn paint_species_thumb(
+    painter: &egui::Painter,
+    area: egui::Rect,
+    species: &deskzoo::core::config::SpeciesConfig,
+) {
+    painter.rect_filled(area, 6.0, onyx::BG);
+    if let Some(pack) = deskzoo::core::pack::get(species.pet_key()) {
+        if let Some(action) = pack.action(0, 0.0, None) {
+            let [w, h] = pack.manifest.frame;
+            let size = (area.width() / w as f32)
+                .min(area.height() / h as f32)
+                .max(1.0);
+            let origin = area.center() - egui::vec2(w as f32, h as f32) * size / 2.0;
+            for y in 0..h {
+                for x in 0..w {
+                    let [r, g, b, a] = pack.pixel(action, 0.0, x, y, false);
+                    if a > 0 {
+                        painter.rect_filled(
+                            egui::Rect::from_min_size(
+                                origin + egui::vec2(x as f32, y as f32) * size,
+                                egui::Vec2::splat(size.ceil()),
+                            ),
+                            0.0,
+                            egui::Color32::from_rgba_unmultiplied(r, g, b, a),
+                        );
+                    }
+                }
+            }
+            return;
+        }
+    }
+    let [r, g, b, _] = species.body_color;
+    painter.circle_filled(area.center(), 7.0, egui::Color32::from_rgb(r, g, b));
+}
+
 /// A small, muted, upper-case label that opens a group of settings.
 fn section_title(ui: &mut egui::Ui, title: &str) {
     ui.label(
@@ -1007,7 +1050,11 @@ impl FishUi {
         if self.pet_draft.as_ref().is_none_or(|d| d.pet != name) {
             self.pet_draft = Some(PetDraft {
                 pet: name.to_string(),
-                actions: pack.manifest.actions.clone().into_iter().collect(),
+                actions: {
+                    let mut list: Vec<_> = pack.manifest.actions.clone().into_iter().collect();
+                    list.sort_by_key(|(name, action)| (action.row, name.clone()));
+                    list
+                },
                 height: pack.size(1.0).1 as u32,
             });
         }
@@ -1018,67 +1065,79 @@ impl FishUi {
             return;
         };
         let (mut add, mut save, mut remove) = (false, false, None);
-        let slider = ui.add(
-            egui::Slider::new(&mut draft.height, 16..=256)
-                .text(text("Chiều cao (px)", "Height (px)")),
-        );
-        save |= slider.drag_stopped() || slider.lost_focus();
-        egui::Grid::new("actions_table")
-            .striped(true)
-            .spacing([10.0, 6.0])
+        ui.horizontal(|ui| {
+            form_label(ui, text("Chiều cao (px)", "Height (px)"));
+            let slider = ui.add(egui::Slider::new(&mut draft.height, 16..=256));
+            save |= slider.drag_stopped() || slider.lost_focus();
+        });
+        ui.add_space(4.0);
+        egui::ScrollArea::horizontal()
+            .auto_shrink([false, true])
             .show(ui, |ui| {
-                for head in [
-                    text("Tên", "Name"),
-                    text("Hàng", "Row"),
-                    text("Khung", "Frames"),
-                    "FPS",
-                    text("Giây", "Sec"),
-                    text("Tần suất", "Weight"),
-                    text("Khi nào", "When"),
-                    text("Đi", "Moves"),
-                    "",
-                ] {
-                    ui.weak(head);
-                }
-                ui.end_row();
-                for (index, (label, action)) in draft.actions.iter_mut().enumerate() {
-                    ui.add(egui::TextEdit::singleline(label).desired_width(120.0));
-                    ui.add(egui::DragValue::new(&mut action.row).range(0..=rows.saturating_sub(1)));
-                    ui.add(egui::DragValue::new(&mut action.frames).range(1..=columns));
-                    ui.add(egui::DragValue::new(&mut action.fps).range(0.5..=30.0));
-                    ui.add(egui::DragValue::new(&mut action.seconds).range(1.0..=60.0));
-                    ui.add(
-                        egui::DragValue::new(&mut action.weight)
-                            .range(0.1..=10.0)
-                            .speed(0.1),
-                    );
-                    let shown = |w: Option<&str>| match w {
-                        Some("cursor") => text("Chuột lại gần", "Cursor near"),
-                        Some("food") => text("Có thức ăn", "Food"),
-                        _ => text("Ngẫu nhiên", "Random"),
-                    };
-                    egui::ComboBox::from_id_salt(("when", index))
-                        .width(110.0)
-                        .selected_text(shown(action.when.as_deref()))
-                        .show_ui(ui, |ui| {
-                            for value in [None, Some("cursor"), Some("food")] {
-                                ui.selectable_value(
-                                    &mut action.when,
-                                    value.map(String::from),
-                                    shown(value),
-                                );
+                egui::Grid::new("actions_table")
+                    .striped(true)
+                    .spacing([6.0, 6.0])
+                    .show(ui, |ui| {
+                        for head in [
+                            text("Tên", "Name"),
+                            text("Hàng", "Row"),
+                            text("Khung", "Frames"),
+                            "FPS",
+                            text("Giây", "Sec"),
+                            text("Tần suất", "Weight"),
+                            text("Khi nào", "When"),
+                            text("Đi", "Moves"),
+                            "",
+                        ] {
+                            ui.weak(head);
+                        }
+                        ui.end_row();
+                        for (index, (label, action)) in draft.actions.iter_mut().enumerate() {
+                            ui.add_sized([72.0, 28.0], egui::TextEdit::singleline(label));
+                            ui.add(
+                                egui::DragValue::new(&mut action.row)
+                                    .range(0..=rows.saturating_sub(1)),
+                            );
+                            ui.add(egui::DragValue::new(&mut action.frames).range(1..=columns));
+                            ui.add(egui::DragValue::new(&mut action.fps).range(0.5..=30.0));
+                            ui.add(egui::DragValue::new(&mut action.seconds).range(1.0..=60.0));
+                            ui.add(
+                                egui::DragValue::new(&mut action.weight)
+                                    .range(0.1..=10.0)
+                                    .speed(0.1),
+                            );
+                            let shown = |w: Option<&str>| match w {
+                                Some("cursor") => text("Chuột lại gần", "Cursor near"),
+                                Some("food") => text("Có thức ăn", "Food"),
+                                _ => text("Ngẫu nhiên", "Random"),
+                            };
+                            egui::ComboBox::from_id_salt(("when", index))
+                                .width(92.0)
+                                .selected_text(shown(action.when.as_deref()))
+                                .show_ui(ui, |ui| {
+                                    for value in [None, Some("cursor"), Some("food")] {
+                                        ui.selectable_value(
+                                            &mut action.when,
+                                            value.map(String::from),
+                                            shown(value),
+                                        );
+                                    }
+                                });
+                            ui.checkbox(&mut action.moving, "");
+                            if ui
+                                .add(
+                                    egui::Button::new("✕")
+                                        .frame(false)
+                                        .min_size(egui::vec2(22.0, 22.0)),
+                                )
+                                .on_hover_text(text("Xoá", "Remove"))
+                                .clicked()
+                            {
+                                remove = Some(index);
                             }
-                        });
-                    ui.checkbox(&mut action.moving, "");
-                    if ui
-                        .small_button("✕")
-                        .on_hover_text(text("Xoá", "Remove"))
-                        .clicked()
-                    {
-                        remove = Some(index);
-                    }
-                    ui.end_row();
-                }
+                            ui.end_row();
+                        }
+                    });
             });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -1352,15 +1411,10 @@ impl FishUi {
     fn aquarium_preview(&mut self, ui: &mut egui::Ui) {
         let t = I18n(&self.config.language);
         ui.horizontal(|ui| {
-            ui.heading(t.tr(Key::Preview));
-        });
-        ui.horizontal(|ui| {
-            ui.scope(|ui| {
-                if ui.button(t.tr(Key::ClearFood)).clicked() {
-                    self.sandbox.food.clear();
-                }
+            ui.label(egui::RichText::new(t.tr(Key::Preview)).color(onyx::MUTED));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 egui::ComboBox::from_id_salt("preview_species_mode")
-                    .width(100.0)
+                    .width(110.0)
                     .selected_text(if self.sandbox.selected_only {
                         t.tr(Key::SelectedOnly)
                     } else {
@@ -1378,9 +1432,11 @@ impl FishUi {
                             t.tr(Key::AllSpecies),
                         );
                     });
+                if ui.button(t.tr(Key::ClearFood)).clicked() {
+                    self.sandbox.food.clear();
+                }
             });
         });
-        ui.small(egui::RichText::new(t.tr(Key::FeedHint)).weak());
         let size = egui::vec2(
             ui.available_width().max(1.0),
             ui.available_height().max(100.0),
@@ -1408,6 +1464,19 @@ impl FishUi {
         );
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 8.0, ui.visuals().faint_bg_color);
+        painter.rect_stroke(
+            rect,
+            8.0,
+            egui::Stroke::new(1.0_f32, onyx::LINE),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            rect.left_top() + egui::vec2(12.0, 10.0),
+            egui::Align2::LEFT_TOP,
+            t.tr(Key::FeedHint),
+            egui::FontId::proportional(12.0),
+            onyx::MUTED,
+        );
         for food in &self.sandbox.food {
             painter.circle_filled(
                 rect.min + egui::vec2(food.x, food.y),
@@ -1484,6 +1553,7 @@ impl FishUi {
             },
             if vi { "Hành vi" } else { "Behavior" },
         ];
+        let mut remove = false;
         ui.horizontal(|ui| {
             for (index, name) in names.iter().enumerate() {
                 if ui
@@ -1493,7 +1563,18 @@ impl FishUi {
                     self.inspector_tab = index;
                 }
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let label = egui::RichText::new(if vi { "Xoá thú" } else { "Remove pet" })
+                    .color(onyx::ERROR);
+                remove = ui.add(egui::Button::new(label).frame(false)).clicked();
+            });
         });
+        if remove && self.selected < self.config.species.len() {
+            self.config.species.remove(self.selected);
+            self.selected = self
+                .selected
+                .min(self.config.species.len().saturating_sub(1));
+        }
         ui.separator();
     }
 
@@ -1630,32 +1711,55 @@ impl FishUi {
             self.add_character_species();
         }
         ui.separator();
-        let rows = (ui.available_height() - 40.0).max(60.0);
+        let rows = ui.available_height().max(60.0);
         egui::ScrollArea::vertical()
             .max_height(rows)
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 for (index, species) in self.config.species.iter().enumerate() {
-                    let row =
-                        egui::Button::selectable(self.selected == index, species.name.as_str());
-                    if ui.add_sized(full, row).clicked() {
+                    let (rect, response) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), 46.0),
+                        egui::Sense::click(),
+                    );
+                    let selected = self.selected == index;
+                    if selected || response.hovered() {
+                        ui.painter().rect_filled(
+                            rect,
+                            8.0,
+                            if selected {
+                                onyx::RAISED
+                            } else {
+                                onyx::SURFACE
+                            },
+                        );
+                    }
+                    paint_species_thumb(
+                        ui.painter(),
+                        egui::Rect::from_min_size(
+                            rect.min + egui::vec2(8.0, 7.0),
+                            egui::vec2(40.0, 32.0),
+                        ),
+                        species,
+                    );
+                    ui.painter().text(
+                        rect.left_center() + egui::vec2(58.0, 0.0),
+                        egui::Align2::LEFT_CENTER,
+                        &species.name,
+                        egui::FontId::proportional(14.0),
+                        if selected { onyx::TEXT } else { onyx::MUTED },
+                    );
+                    ui.painter().text(
+                        rect.right_center() - egui::vec2(10.0, 0.0),
+                        egui::Align2::RIGHT_CENTER,
+                        format!("×{}", species.count),
+                        egui::FontId::proportional(12.0),
+                        onyx::MUTED,
+                    );
+                    if response.clicked() {
                         self.selected = index;
                     }
                 }
             });
-        if ui
-            .add_sized(
-                full,
-                egui::Button::new(t.tr(Key::RemoveSpecies)).frame(false),
-            )
-            .clicked()
-            && self.selected < self.config.species.len()
-        {
-            self.config.species.remove(self.selected);
-            self.selected = self
-                .selected
-                .min(self.config.species.len().saturating_sub(1));
-        }
     }
 
     fn apps(&mut self, ui: &mut egui::Ui) {
