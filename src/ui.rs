@@ -530,38 +530,80 @@ const BODY_GLYPHS: &[&str] = &[
 ];
 const HEAD_GLYPHS: &[&str] = &[">", "›", "»", "▶", "▷", "➤", "➔", "►", "▸", "D", ")"];
 
-fn appearance_column(
-    ui: &mut egui::Ui,
-    title: &str,
-    palette_title: &str,
-    glyph_help: &str,
-    color_help: &str,
-    glyph: &mut String,
-    color: &mut [u8; 4],
-    palette: &[&str],
-) {
-    ui.label(title);
+/// Edits the hours a pet is awake. Start equal to end means always awake, and
+/// a start after the end wraps past midnight.
+fn hours_editor(ui: &mut egui::Ui, hours: &mut [u8; 2], vietnamese: bool) {
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        let width = (ui.available_width() - 35.0).max(28.0);
-        ui.add_sized([width, 23.0], egui::TextEdit::singleline(glyph))
-            .on_hover_text(glyph_help);
-        ui.menu_button("...", |ui| {
-            ui.label(palette_title);
-            for row in palette.chunks(6) {
-                ui.horizontal(|ui| {
-                    for symbol in row {
-                        if ui.small_button(*symbol).clicked() {
-                            *glyph = (*symbol).to_owned();
-                            ui.close();
-                        }
-                    }
-                });
+        ui.add(
+            egui::DragValue::new(&mut hours[0])
+                .range(0..=23)
+                .suffix(":00"),
+        );
+        ui.label(egui::RichText::new("→").color(onyx::MUTED));
+        ui.add(
+            egui::DragValue::new(&mut hours[1])
+                .range(0..=23)
+                .suffix(":00"),
+        );
+        ui.menu_button("···", |ui| {
+            if ui
+                .button(if vietnamese { "Cả ngày" } else { "All day" })
+                .clicked()
+            {
+                *hours = [0, 0];
+                ui.close();
+            }
+            if ui
+                .button(if vietnamese {
+                    "Ban ngày (6 → 18)"
+                } else {
+                    "Daytime (6 → 18)"
+                })
+                .clicked()
+            {
+                *hours = [6, 18];
+                ui.close();
+            }
+            if ui
+                .button(if vietnamese {
+                    "Ban đêm (18 → 6)"
+                } else {
+                    "Night (18 → 6)"
+                })
+                .clicked()
+            {
+                *hours = [18, 6];
+                ui.close();
             }
         });
     });
-    ui.color_edit_button_srgba_unmultiplied(color)
-        .on_hover_text(color_help);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(240.0, 14.0), egui::Sense::hover());
+    let cell = rect.width() / 24.0;
+    for hour in 0..24_u8 {
+        let awake = match hours[0].cmp(&hours[1]) {
+            std::cmp::Ordering::Less => hour >= hours[0] && hour < hours[1],
+            std::cmp::Ordering::Greater => hour >= hours[0] || hour < hours[1],
+            std::cmp::Ordering::Equal => true,
+        };
+        let cell_rect = egui::Rect::from_min_size(
+            rect.min + egui::vec2(hour as f32 * cell, 0.0),
+            egui::vec2(cell - 1.5, rect.height()),
+        );
+        ui.painter().rect_filled(
+            cell_rect,
+            2.0,
+            if awake { onyx::ACCENT } else { onyx::RAISED },
+        );
+    }
+    ui.label(
+        egui::RichText::new(if vietnamese {
+            "0 giờ ... 24 giờ"
+        } else {
+            "0:00 ... 24:00"
+        })
+        .size(11.0)
+        .color(onyx::MUTED),
+    );
 }
 
 const PREVIEW_CONTAINER: &str = "__deskzoo_preview__";
@@ -1228,7 +1270,7 @@ impl FishUi {
         pet.scale = 1.0;
         pet.speed = 1.0;
         pet.extra_rows.clear();
-        pet.active_hours = [0, 23];
+        pet.active_hours = [0, 0];
         pet.archetype = BehaviorArchetype::Walker;
         self.config.species.push(pet);
         self.selected = self.config.species.len() - 1;
@@ -1298,7 +1340,14 @@ impl FishUi {
                     ui.add(egui::Slider::new(&mut species.speed, 0.1..=10.0));
                     ui.end_row();
                 }
-                if tab == 2 {
+            });
+        if tab == 2 {
+            ui.add_space(6.0);
+            let default_radius = self.config.food_smell_radius;
+            egui::Grid::new("behavior_rows")
+                .num_columns(2)
+                .spacing([14.0, 14.0])
+                .show(ui, |ui| {
                     form_label(ui, t.tr(Key::Archetype));
                     egui::ComboBox::from_id_salt("archetype")
                         .selected_text(archetype_name(lang, species.archetype))
@@ -1319,23 +1368,38 @@ impl FishUi {
                             }
                         });
                     ui.end_row();
-                }
-            });
-        if tab == 2 {
-            ui.label(t.tr(Key::FoodSmellRadius));
-            let radius = species
-                .food_smell_radius
-                .get_or_insert(self.config.food_smell_radius);
-            if ui.add(egui::Slider::new(radius, 1.0..=1000.0)).changed() {
-                self.sandbox.smell_hint_until = Instant::now() + Duration::from_secs(2);
-            }
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                ui.label(t.tr(Key::ActiveFrom));
-                ui.add(egui::DragValue::new(&mut species.active_hours[0]).range(0..=23));
-                ui.label(t.tr(Key::ActiveTo));
-                ui.add(egui::DragValue::new(&mut species.active_hours[1]).range(0..=23));
-            });
+                    form_label(
+                        ui,
+                        if lang == "vi" {
+                            "Khứu giác (px)"
+                        } else {
+                            "Smell radius (px)"
+                        },
+                    );
+                    // Show the inherited default without storing it, so merely
+                    // opening this tab never counts as a change.
+                    let mut radius = species.food_smell_radius.unwrap_or(default_radius);
+                    if ui
+                        .add(egui::Slider::new(&mut radius, 1.0..=1000.0))
+                        .changed()
+                    {
+                        species.food_smell_radius = Some(radius);
+                        self.sandbox.smell_hint_until = Instant::now() + Duration::from_secs(2);
+                    }
+                    ui.end_row();
+                    form_label(
+                        ui,
+                        if lang == "vi" {
+                            "Giờ hoạt động"
+                        } else {
+                            "Active hours"
+                        },
+                    );
+                    ui.vertical(|ui| {
+                        hours_editor(ui, &mut species.active_hours, lang == "vi");
+                    });
+                    ui.end_row();
+                });
         }
         if tab != 1 {
             return;
@@ -1345,10 +1409,8 @@ impl FishUi {
             self.pet_actions(ui, &name);
             return;
         }
-        let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), 105.0),
-            egui::Sense::hover(),
-        );
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 80.0), egui::Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 6.0, ui.visuals().faint_bg_color);
         painter.text(
@@ -1369,43 +1431,59 @@ impl FishUi {
         };
         let runtime = species.to_runtime(self.selected);
         paint_preview_fish(&painter, rect.min, pose, species, &runtime, 2.5);
-        ui.columns(4, |columns| {
-            appearance_column(
-                &mut columns[0],
-                t.tr(Key::Tails),
-                t.tr(Key::Tails),
-                t.tr(Key::TailGlyph),
-                t.tr(Key::TailColor),
-                &mut species.tail_glyph,
-                &mut species.tail_color,
-                TAIL_GLYPHS,
-            );
-            appearance_column(
-                &mut columns[1],
-                t.tr(Key::Bodies),
-                t.tr(Key::Bodies),
-                t.tr(Key::BodyGlyph),
-                t.tr(Key::BodyColor),
-                &mut species.body_glyph,
-                &mut species.body_color,
-                BODY_GLYPHS,
-            );
-            appearance_column(
-                &mut columns[2],
-                t.tr(Key::Heads),
-                t.tr(Key::Heads),
-                t.tr(Key::HeadGlyph),
-                t.tr(Key::HeadColor),
-                &mut species.head_glyph,
-                &mut species.head_color,
-                HEAD_GLYPHS,
-            );
-            columns[3].label(t.tr(Key::Accent));
-            columns[3].add_space(26.0);
-            columns[3]
-                .color_edit_button_srgba_unmultiplied(&mut species.accent_color)
-                .on_hover_text(t.tr(Key::AccentColor));
-        });
+        ui.add_space(2.0);
+        egui::Grid::new("appearance_rows")
+            .num_columns(4)
+            .spacing([12.0, 8.0])
+            .show(ui, |ui| {
+                for (title, hint, glyph, color, palette) in [
+                    (
+                        t.tr(Key::Tails),
+                        t.tr(Key::TailGlyph),
+                        &mut species.tail_glyph,
+                        &mut species.tail_color,
+                        TAIL_GLYPHS,
+                    ),
+                    (
+                        t.tr(Key::Bodies),
+                        t.tr(Key::BodyGlyph),
+                        &mut species.body_glyph,
+                        &mut species.body_color,
+                        BODY_GLYPHS,
+                    ),
+                    (
+                        t.tr(Key::Heads),
+                        t.tr(Key::HeadGlyph),
+                        &mut species.head_glyph,
+                        &mut species.head_color,
+                        HEAD_GLYPHS,
+                    ),
+                ] {
+                    form_label(ui, title);
+                    ui.add_sized([110.0, 28.0], egui::TextEdit::singleline(glyph))
+                        .on_hover_text(hint);
+                    ui.menu_button("···", |ui| {
+                        for row in palette.chunks(6) {
+                            ui.horizontal(|ui| {
+                                for symbol in row {
+                                    if ui.small_button(*symbol).clicked() {
+                                        *glyph = (*symbol).to_owned();
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        }
+                    });
+                    ui.color_edit_button_srgba_unmultiplied(color);
+                    ui.end_row();
+                }
+                form_label(ui, t.tr(Key::Accent));
+                ui.label("");
+                ui.label("");
+                ui.color_edit_button_srgba_unmultiplied(&mut species.accent_color)
+                    .on_hover_text(t.tr(Key::AccentColor));
+                ui.end_row();
+            });
     }
 
     fn aquarium_preview(&mut self, ui: &mut egui::Ui) {
@@ -1598,7 +1676,7 @@ impl FishUi {
         species.count = 1;
         species.scale = 1.0;
         species.speed = 1.0;
-        species.active_hours = [0, 23];
+        species.active_hours = [0, 0];
         species.extra_rows.clear();
         species.head_glyph = "●".into();
         species.body_glyph = "▓".into();
