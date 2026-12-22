@@ -339,6 +339,34 @@ pub fn connected_windows(owner: u64, pools: &[WindowPool]) -> Vec<u64> {
     connected
 }
 
+/// How long a clicked pet keeps reacting, in seconds.
+pub const CLICK_SECONDS: f32 = 1.5;
+
+/// The event a pet is currently reacting to, in order of priority. Image pets
+/// pick the action whose `when` matches it.
+pub fn pet_event(f: &Fish) -> Option<&'static str> {
+    if f.held {
+        Some("held")
+    } else if f.click_until > f.visual_phase {
+        Some("click")
+    } else {
+        match f.state {
+            FishState::FleeCursor => Some("cursor"),
+            FishState::SeekFood => Some("food"),
+            _ => None,
+        }
+    }
+}
+
+/// Seconds since the pet was clicked (large when it was not).
+pub fn pet_click_age(f: &Fish) -> f32 {
+    if f.click_until > f.visual_phase {
+        CLICK_SECONDS - (f.click_until - f.visual_phase)
+    } else {
+        f32::MAX
+    }
+}
+
 pub fn steer(
     f: &mut Fish,
     species: &Species,
@@ -351,6 +379,13 @@ pub fn steer(
     attraction: Option<(f32, f32, f32)>,
     dt: f32,
 ) {
+    if f.held {
+        // The mouse is carrying it: no forces, but the animation keeps time.
+        f.visual_phase += dt.max(0.);
+        f.vx = 0.;
+        f.vy = 0.;
+        return;
+    }
     let profile = behavior_profile(species.behavior);
     f.visual_phase += dt.max(0.);
     f.flare_timer = (f.flare_timer - dt.max(0.)).max(0.);
@@ -469,15 +504,11 @@ pub fn steer(
     // A pet doing a non-moving idle action (sit, sleep) stays put and ignores
     // food and the cursor, unless it has an action made for that event.
     if species.behavior == BehaviorArchetype::Walker && f.state != FishState::Evacuate {
-        let event = match f.state {
-            FishState::FleeCursor => Some("cursor"),
-            FishState::SeekFood => Some("food"),
-            _ => None,
-        };
+        let event = pet_event(f);
         let resting = match pack::get(species.pet_key()) {
             Some(pack) => pack
                 .action(f.id as u64, f.visual_phase, event)
-                .is_some_and(|a| a.when.is_none() && !a.moving),
+                .is_some_and(|a| !a.moving && matches!(a.when.as_deref(), None | Some("click"))),
             None => {
                 species.name == "Cat"
                     && pixel::pose(f.id as u64, f.visual_phase) != pixel::Pose::Walk
@@ -794,6 +825,9 @@ mod tests {
             flare_timer: 0.,
             bubble_timer: 0.,
             habitat_goal: HabitatGoal::Stay,
+            held: false,
+            grab_offset: (0.0, 0.0),
+            click_until: 0.0,
             target_food_id: None,
             was_active: false,
             decision_delay: None,

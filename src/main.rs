@@ -332,6 +332,9 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
             last_focused_window_id = input.active_window_id;
         }
         world.set_active_interaction(input.active_window_id, input.cursor);
+        for event in input.pointer {
+            world.apply_pointer(event);
+        }
         for (x, y, time) in input.clicks {
             world.handle_click(x, y, time);
         }
@@ -694,6 +697,9 @@ fn run_daemon(args: &[String]) -> platform::Result<()> {
             last_focused_window_id = input.active_window_id;
         }
         world.set_active_interaction(input.active_window_id, input.cursor);
+        for event in input.pointer {
+            world.apply_pointer(event);
+        }
         for (x, y, time) in input.clicks {
             world.handle_click(x, y, time);
         }
@@ -757,6 +763,7 @@ fn run() -> platform::Result<()> {
 }
 /// A failed Windows call (a menu opening at the wrong moment, say) should cost
 /// a frame, not the whole app. Log it, and only give up if it keeps failing.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn soft_fail(
     failures: &mut u32,
     what: &str,

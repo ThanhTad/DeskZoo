@@ -2559,3 +2559,107 @@ fn animals_can_stand_on_top_of_a_popup_but_not_inside_it() {
         "inside the block gets moved out"
     );
 }
+
+#[test]
+fn held_pets_follow_the_mouse_and_resume_when_dropped() {
+    use crate::core::pointer::PointerEvent::{Click, Drag, Drop, Grab};
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(1);
+    app.species[0].archetype = BehaviorArchetype::Walker;
+    app.species[0].count = 3;
+    let (config, species, counts) = app.runtime();
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        w: 1600,
+        h: 900,
+    };
+    let mut world =
+        World::new_with_counts(config, species, &counts, "/Desktop".into(), bounds).unwrap();
+    let id = world.fish[0].id;
+    world.fish[0].screen_x = 400.0;
+    world.fish[0].screen_y = 400.0;
+    world.apply_pointer(Grab {
+        id,
+        x: 410.0,
+        y: 395.0,
+    });
+    for _ in 0..30 {
+        world.step(1.0 / 30.0, 12, (-10_000.0, -10_000.0));
+    }
+    assert_eq!(
+        (world.fish[0].screen_x, world.fish[0].screen_y),
+        (400.0, 400.0),
+        "held pets do not wander off"
+    );
+    assert!(world.fish[0].visual_phase > 0.0);
+    world.apply_pointer(Drag {
+        id,
+        x: 700.0,
+        y: 500.0,
+    });
+    assert_eq!(
+        (world.fish[0].screen_x, world.fish[0].screen_y),
+        (690.0, 505.0),
+        "keeps the grab offset"
+    );
+    world.apply_pointer(Drag {
+        id,
+        x: -500.0,
+        y: -500.0,
+    });
+    assert!(
+        world.fish[0].screen_x >= 0.0 && world.fish[0].screen_y >= 39.0,
+        "stays on screen"
+    );
+    world.apply_pointer(Drop { id });
+    let before = (world.fish[0].screen_x, world.fish[0].screen_y);
+    for _ in 0..60 {
+        world.step(1.0 / 30.0, 12, (-10_000.0, -10_000.0));
+    }
+    assert!(!world.fish[0].held);
+    assert_ne!(
+        (world.fish[0].screen_x, world.fish[0].screen_y),
+        before,
+        "moves again after the drop"
+    );
+    // Unknown ids and stray drags change nothing.
+    world.apply_pointer(Drag {
+        id: 999_999,
+        x: 1.0,
+        y: 1.0,
+    });
+    world.apply_pointer(Click { id: 999_999 });
+}
+
+#[test]
+fn clicks_and_holds_take_priority_over_other_events() {
+    use crate::core::physics::{pet_event, CLICK_SECONDS};
+    use crate::core::pointer::PointerEvent::Click;
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(1);
+    app.species[0].count = 1;
+    let (config, species, counts) = app.runtime();
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        w: 800,
+        h: 600,
+    };
+    let mut world =
+        World::new_with_counts(config, species, &counts, "/Desktop".into(), bounds).unwrap();
+    let id = world.fish[0].id;
+    world.fish[0].state = crate::core::types::FishState::SeekFood;
+    assert_eq!(pet_event(&world.fish[0]), Some("food"));
+    world.apply_pointer(Click { id });
+    assert_eq!(pet_event(&world.fish[0]), Some("click"));
+    world.fish[0].held = true;
+    assert_eq!(pet_event(&world.fish[0]), Some("held"));
+    world.fish[0].held = false;
+    world.fish[0].visual_phase += CLICK_SECONDS + 0.1;
+    assert_eq!(
+        pet_event(&world.fish[0]),
+        Some("food"),
+        "the reaction wears off"
+    );
+}

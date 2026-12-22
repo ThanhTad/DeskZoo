@@ -84,7 +84,7 @@ Each pet is a folder `pets/<name>/` next to the config file, containing `sheet.p
 | `row`, `frames`, `fps` | Row in the sheet, number of frames, playback speed |
 | `moving` | The pet keeps walking during this action |
 | `weight`, `seconds` | Each turn of the idle cycle lasts `weight × seconds` |
-| `when` | `cursor` or `food` to play only on that event; omit it for the normal cycle |
+| `when` | `cursor`, `food`, `click` or `held` to play only on that event; omit it for the normal cycle |
 | `height` | On-screen height in px at size 1.0; chosen automatically if omitted |
 | `faces_left` | Set to `true` if your art faces left |
 
@@ -93,6 +93,10 @@ Only one action runs per event, so give each event a single action. Renaming a p
 ## Quitting
 
 Right-click the DeskZoo icon in the notification area (next to the clock) and choose **Quit**. The menu also opens the settings window. If the icon is hidden, click the **^** arrow to show it. You can also run `deskzoo.exe --stop`, or use the stop button in the settings window.
+
+## Playing with your pets
+
+Press a pet to pick it up, drag it anywhere on the screen, and let go to put it down. A quick click makes it hop. Give a pet its own reaction with the `click` and `held` triggers above. The mouse is only captured while the pointer is over a pet; everywhere else clicks go straight through to your apps.
 
 ## Where files live
 

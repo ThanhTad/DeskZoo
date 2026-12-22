@@ -71,7 +71,7 @@ Mỗi thú có một file `pets/<tên thư mục>/pet.json` cạnh file cấu h�
 | `row`, `frames`, `fps` | Hàng trong ảnh, số khung, tốc độ |
 | `moving` | Con vật vẫn di chuyển khi làm hành động này |
 | `weight`, `seconds` | Thời gian mỗi vòng là `weight × seconds` |
-| `when` | `cursor` hoặc `food`; bỏ trống thì chạy theo lịch |
+| `when` | `cursor`, `food`, `click` hoặc `held`; bỏ trống thì chạy theo lịch |
 | `height` | Chiều cao trên màn hình (px); bỏ trống thì tự chọn |
 
 Thêm hành động bằng ảnh một hàng qua nút **Thêm hành động (PNG)**. Đổi tên thú trong UI không làm mất hình.
@@ -79,6 +79,10 @@ Thêm hành động bằng ảnh một hàng qua nút **Thêm hành động (PNG
 ## Tắt app
 
 Bấm chuột phải vào biểu tượng DeskZoo ở khay hệ thống (cạnh đồng hồ) rồi chọn **Thoát**. Menu này cũng mở cửa sổ cài đặt. Nếu không thấy biểu tượng, bấm mũi tên **^** để hiện các biểu tượng ẩn. Cũng có thể chạy `deskzoo.exe --stop` hoặc dùng nút dừng trong cửa sổ cài đặt.
+
+## Chơi với thú
+
+Bấm giữ vào thú để nhấc lên, kéo đi bất cứ đâu trên màn hình rồi thả ra. Bấm nhanh một cái thì thú nhảy lên. Muốn thú có phản ứng riêng thì dùng các kiểu `click` và `held` ở trên. Chuột chỉ bị giữ lại khi con trỏ nằm trên thú, các chỗ khác thì bấm xuyên qua tới ứng dụng như bình thường.
 
 ## Dữ liệu
 

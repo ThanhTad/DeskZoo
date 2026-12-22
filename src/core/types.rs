@@ -125,6 +125,12 @@ pub struct Species {
 }
 #[derive(Debug, Clone)]
 pub struct Fish {
+    /// Held by the mouse: physics leaves it alone.
+    pub held: bool,
+    /// Where the pet sits relative to the cursor while it is dragged.
+    pub grab_offset: (f32, f32),
+    /// The pet was clicked and reacts until `visual_phase` reaches this.
+    pub click_until: f32,
     pub id: usize,
     pub species_id: usize,
     pub screen_x: f32,

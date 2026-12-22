@@ -14,6 +14,8 @@ pub struct Input {
     pub cursor: (f32, f32),
     pub active_window_id: Option<u64>,
     pub clicks: Vec<(f32, f32, u32)>,
+    /// Mouse interactions with pets (hold, drag, drop, click).
+    pub pointer: Vec<crate::core::pointer::PointerEvent>,
     pub quit: bool,
 }
 pub enum FileEvent {

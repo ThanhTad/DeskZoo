@@ -2,9 +2,10 @@ use super::*;
 use crate::core::damage::Damage;
 use crate::core::layout::{ease_edges, edge_of, edges_of, rect_of, swim_rect, touches_bar};
 use crate::core::pack;
+use crate::core::physics::{pet_click_age, pet_event};
 use crate::core::pixel;
+use crate::core::pointer::PointerTracker;
 use crate::core::types::BehaviorArchetype;
-use crate::core::types::FishState;
 use crate::core::{
     config::{AllowedAppClass, WindowMode},
     sprite::{
@@ -416,6 +417,25 @@ fn primary_monitor_rects() -> Result<Rect> {
     }
 }
 
+/// Set while the mouse is over a pet, so the overlay accepts clicks there.
+static CAPTURE_MOUSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Lets the overlay take mouse input (`on`) or makes it click-through again.
+unsafe fn set_mouse_capture(hwnd: HWND, on: bool) {
+    unsafe {
+        CAPTURE_MOUSE.store(on, std::sync::atomic::Ordering::Relaxed);
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let wanted = if on {
+            style & !WS_EX_TRANSPARENT
+        } else {
+            style | WS_EX_TRANSPARENT
+        };
+        if wanted != style {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, wanted as i32);
+        }
+    }
+}
+
 const TRAY_CALLBACK: u32 = WM_APP + 1;
 const TRAY_ID: u32 = 1;
 const MENU_SETTINGS: usize = 1;
@@ -562,6 +582,10 @@ unsafe extern "system" fn window_proc(
     lparam: isize,
 ) -> isize {
     match message {
+        // Click-through everywhere except while the mouse is over a pet.
+        WM_NCHITTEST if CAPTURE_MOUSE.load(std::sync::atomic::Ordering::Relaxed) => {
+            HTCLIENT as isize
+        }
         WM_NCHITTEST => HTTRANSPARENT as isize,
         WM_QUERYENDSESSION => {
             flush_shutdown_state(hwnd);
@@ -738,6 +762,10 @@ pub struct WindowsOverlay {
     glyphs: HashMap<(char, i32, u8), Arc<GlyphMask>>,
     started: Instant,
     mouse_down: bool,
+    /// Where pets were drawn last frame, for hit-testing the mouse.
+    pet_rects: Vec<(usize, Rect)>,
+    pointer: PointerTracker,
+    capturing: bool,
     paused: bool,
     shown: bool,
     allowed: Vec<AllowedAppClass>,
@@ -810,6 +838,9 @@ impl WindowsOverlay {
                 glyphs: HashMap::new(),
                 started: Instant::now(),
                 mouse_down: false,
+                pet_rects: Vec::new(),
+                pointer: PointerTracker::default(),
+                capturing: false,
                 paused: false,
                 shown: false,
                 allowed: Vec::new(),
@@ -1189,7 +1220,27 @@ impl WindowsOverlay {
         };
         let size = pixel::SCALE;
         let left = fish.screen_x.round() as i32 - pixel::WIDTH * size / 2;
-        let top = fish.screen_y.round() as i32 - pixel::HEIGHT * size / 2;
+        let mut top = fish.screen_y.round() as i32 - pixel::HEIGHT * size / 2;
+        if pet_event(fish) == Some("click") {
+            let age = pet_click_age(fish);
+            if age < 0.6 {
+                top -= ((age / 0.6 * std::f32::consts::PI).sin()
+                    * pixel::HEIGHT as f32
+                    * size as f32
+                    * 0.25) as i32;
+            }
+        }
+        if fish.owner_window_id == 0 {
+            self.pet_rects.push((
+                fish.id,
+                Rect {
+                    x: left,
+                    y: top,
+                    w: pixel::WIDTH * size,
+                    h: pixel::HEIGHT * size,
+                },
+            ));
+        }
         self.mark(left, top, pixel::WIDTH * size, pixel::HEIGHT * size);
         for y in 0..pixel::HEIGHT * size {
             for x in 0..pixel::WIDTH * size {
@@ -1208,19 +1259,49 @@ impl WindowsOverlay {
         facing_left: bool,
         clip: &[Rect],
     ) {
-        let event = match fish.state {
-            FishState::FleeCursor => Some("cursor"),
-            FishState::SeekFood => Some("food"),
-            _ => None,
-        };
-        let Some(action) = pack.action(fish.id as u64, fish.visual_phase, event) else {
+        let event = pet_event(fish);
+        let Some(mut action) = pack.action(fish.id as u64, fish.visual_phase, event) else {
             return;
         };
+        // Carried without an action of its own: show a moving one, not a nap.
+        if event == Some("held") && action.when.as_deref() != Some("held") {
+            if let Some(moving) = pack
+                .manifest
+                .actions
+                .values()
+                .find(|a| a.moving && a.when.is_none())
+            {
+                action = moving;
+            }
+        }
         let (w, h) = pack.size(scale);
         let [frame_w, frame_h] = pack.manifest.frame.map(|v| v as i32);
         let left = fish.screen_x.round() as i32 - w / 2;
         // Feet stay on the floor line whatever the frame height.
-        let top = fish.screen_y.round() as i32 + 24 - h;
+        let mut top = fish.screen_y.round() as i32 + 24 - h;
+        // A click with no action of its own makes the pet hop.
+        let has_click_action = pack
+            .manifest
+            .actions
+            .values()
+            .any(|a| a.when.as_deref() == Some("click"));
+        if event == Some("click") && !has_click_action {
+            let age = pet_click_age(fish);
+            if age < 0.6 {
+                top -= ((age / 0.6 * std::f32::consts::PI).sin() * h as f32 * 0.25) as i32;
+            }
+        }
+        if fish.owner_window_id == 0 {
+            self.pet_rects.push((
+                fish.id,
+                Rect {
+                    x: left,
+                    y: top,
+                    w,
+                    h,
+                },
+            ));
+        }
         self.mark(left, top, w, h);
         for y in 0..h {
             for x in 0..w {
@@ -1331,6 +1412,30 @@ impl OverlayRenderer for WindowsOverlay {
                 ));
             }
             self.mouse_down = pressed;
+            // Pets: hit-test against where they were drawn, and only take the
+            // mouse while it is over one (or one is held).
+            let cursor = input.cursor;
+            let hit = self
+                .pet_rects
+                .iter()
+                .rev()
+                .find(|(_, r)| {
+                    cursor.0 >= r.x as f32
+                        && cursor.0 < (r.x + r.w) as f32
+                        && cursor.1 >= r.y as f32
+                        && cursor.1 < (r.y + r.h) as f32
+                })
+                .map(|(id, _)| *id);
+            input.pointer = self.pointer.update(cursor, pressed, hit);
+            let capture = !self.paused && (hit.is_some() || self.pointer.busy());
+            if capture != self.capturing {
+                set_mouse_capture(self.hwnd, capture);
+                self.capturing = capture;
+            }
+            if capture {
+                // A click on a pet is not a click on the desktop behind it.
+                input.clicks.clear();
+            }
             let foreground = GetForegroundWindow();
             input.active_window_id = (!foreground.is_null()).then_some(foreground as usize as u64);
         }
@@ -1339,9 +1444,11 @@ impl OverlayRenderer for WindowsOverlay {
 
     fn render(&mut self, world: &World) -> Result<()> {
         if self.paused {
+            self.pet_rects.clear();
             return Ok(());
         }
         self.damage.begin_frame(self.frame.bytes(), self.bounds.w);
+        self.pet_rects.clear();
         for fish in &world.fish {
             if let Some(species) = world
                 .species

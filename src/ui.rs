@@ -723,6 +723,9 @@ impl AquariumSandbox {
                     flare_timer: 0.0,
                     bubble_timer: 0.0,
                     habitat_goal: HabitatGoal::Stay,
+                    held: false,
+                    grab_offset: (0.0, 0.0),
+                    click_until: 0.0,
                     target_food_id: None,
                     was_active: true,
                     decision_delay: None,
@@ -1151,13 +1154,21 @@ impl FishUi {
                             let shown = |w: Option<&str>| match w {
                                 Some("cursor") => text("Chuột lại gần", "Cursor near"),
                                 Some("food") => text("Có thức ăn", "Food"),
+                                Some("click") => text("Khi bấm vào", "Clicked"),
+                                Some("held") => text("Khi bị nhấc", "Picked up"),
                                 _ => text("Ngẫu nhiên", "Random"),
                             };
                             egui::ComboBox::from_id_salt(("when", index))
                                 .width(92.0)
                                 .selected_text(shown(action.when.as_deref()))
                                 .show_ui(ui, |ui| {
-                                    for value in [None, Some("cursor"), Some("food")] {
+                                    for value in [
+                                        None,
+                                        Some("cursor"),
+                                        Some("food"),
+                                        Some("click"),
+                                        Some("held"),
+                                    ] {
                                         ui.selectable_value(
                                             &mut action.when,
                                             value.map(String::from),

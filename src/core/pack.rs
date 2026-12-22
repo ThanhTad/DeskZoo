@@ -20,7 +20,7 @@ pub struct Action {
     pub weight: f32,
     #[serde(default = "five")]
     pub seconds: f32,
-    /// "cursor" or "food": play only on that event.
+    /// "cursor", "food", "click" or "held": play only on that event.
     #[serde(default)]
     pub when: Option<String>,
 }

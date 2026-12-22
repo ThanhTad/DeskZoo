@@ -7,6 +7,7 @@ pub mod library;
 pub mod pack;
 pub mod physics;
 pub mod pixel;
+pub mod pointer;
 pub mod sprite;
 pub mod types;
 pub mod updater;

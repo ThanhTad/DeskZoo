@@ -862,6 +862,9 @@ impl World {
                     flare_timer: 0.,
                     bubble_timer: rng.gen_range(0.0..12.),
                     habitat_goal: HabitatGoal::Stay,
+                    held: false,
+                    grab_offset: (0.0, 0.0),
+                    click_until: 0.0,
                     target_food_id: None,
                     was_active: false,
                     decision_delay: None,
@@ -926,6 +929,37 @@ impl World {
     }
     /// Solid blocks on the desktop, such as a taskbar thumbnail preview.
     /// Desktop animals do not walk into them and slide out if one appears on top of them.
+    /// Applies a mouse interaction with a pet.
+    pub fn apply_pointer(&mut self, event: super::pointer::PointerEvent) {
+        use super::pointer::PointerEvent::*;
+        let walkers = self.walker_ids();
+        let work = self.desktop_work_rect;
+        let Some(id) = (match event {
+            Grab { id, .. } | Drag { id, .. } | Drop { id } | Click { id } => Some(id),
+        }) else {
+            return;
+        };
+        let Some(fish) = self.fish.iter_mut().find(|fish| fish.id == id) else {
+            return;
+        };
+        match event {
+            Grab { x, y, .. } => {
+                fish.held = true;
+                fish.grab_offset = (fish.screen_x - x, fish.screen_y - y);
+                fish.vx = 0.0;
+                fish.vy = 0.0;
+            }
+            Drag { x, y, .. } if fish.held => {
+                fish.screen_x = x + fish.grab_offset.0;
+                fish.screen_y = y + fish.grab_offset.1;
+                physics::contain_sprite(fish, work, walkers.contains(&fish.species_id));
+            }
+            Drop { .. } => fish.held = false,
+            Click { .. } => fish.click_until = fish.visual_phase + physics::CLICK_SECONDS,
+            _ => {}
+        }
+    }
+
     fn walker_ids(&self) -> Vec<usize> {
         self.species
             .iter()
@@ -949,7 +983,11 @@ impl World {
             // are on the block's top edge can stand there.
             let top = block.y as f32 - 18.0;
             let bottom = (block.y + block.h) as f32 + 36.0;
-            for fish in self.fish.iter_mut().filter(|fish| fish.depth == 0) {
+            for fish in self
+                .fish
+                .iter_mut()
+                .filter(|fish| fish.depth == 0 && !fish.held)
+            {
                 if fish.screen_y < top
                     || fish.screen_y > bottom
                     || fish.screen_x <= left
