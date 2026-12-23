@@ -11,7 +11,7 @@ AppPublisherURL=https://github.com/khoai-tay-lab/khoai-fish
 DefaultDirName={localappdata}\deskzoo
 DisableDirPage=yes
 UsePreviousAppDir=no
-DefaultGroupName=deskzoo
+DefaultGroupName=DeskZoo
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -31,8 +31,8 @@ Source: "..\..\target\release\deskzoo-ui.exe"; DestDir: "{app}"; Flags: ignoreve
 Source: "deskzoo.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\deskzoo"; Filename: "{app}\deskzoo-ui.exe"; IconFilename: "{app}\deskzoo.ico"
-Name: "{autodesktop}\deskzoo"; Filename: "{app}\deskzoo-ui.exe"; IconFilename: "{app}\deskzoo.ico"
+Name: "{group}\DeskZoo"; Filename: "{app}\deskzoo-ui.exe"; IconFilename: "{app}\deskzoo.ico"
+Name: "{autodesktop}\DeskZoo"; Filename: "{app}\deskzoo-ui.exe"; IconFilename: "{app}\deskzoo.ico"
 
 [Run]
 Filename: "{app}\deskzoo.exe"; Parameters: "--daemon"; Flags: nowait

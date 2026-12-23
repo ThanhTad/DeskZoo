@@ -2643,15 +2643,36 @@ fn sync_autostart(_enabled: bool) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// The cat-face icon for the window and taskbar button.
+fn window_icon() -> Option<egui::IconData> {
+    let bytes = include_bytes!("../packaging/windows/deskzoo-64.png");
+    let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes[..]))
+        .read_info()
+        .ok()?;
+    let mut rgba = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut rgba).ok()?;
+    rgba.truncate(info.buffer_size());
+    Some(egui::IconData {
+        rgba,
+        width: info.width,
+        height: info.height,
+    })
+}
+
 pub fn run() -> eframe::Result {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("DeskZoo")
+        .with_inner_size([980.0, 720.0])
+        .with_min_inner_size([760.0, 560.0]);
+    if let Some(icon) = window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([980.0, 720.0])
-            .with_min_inner_size([760.0, 560.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
-        "deskzoo",
+        "DeskZoo",
         options,
         Box::new(|cc| {
             FishUi::new(&cc.egui_ctx)
