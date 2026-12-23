@@ -156,9 +156,19 @@ pub fn behavior_profile(behavior: BehaviorArchetype) -> BehaviorProfile {
             cursor_force: 7.,
             preferred_weight: 1.,
         },
-        BehaviorArchetype::BottomDweller | BehaviorArchetype::Walker => BehaviorProfile {
+        BehaviorArchetype::BottomDweller => BehaviorProfile {
             cohesion: 0.35,
             alignment: 0.5,
+            turning: 0.75,
+            cursor_radius: 0.9,
+            cursor_force: 5.,
+            preferred_weight: 1.,
+        },
+        // Pets wander on their own; they do not flock like fish, or they end
+        // up in one clump.
+        BehaviorArchetype::Walker => BehaviorProfile {
+            cohesion: 0.0,
+            alignment: 0.0,
             turning: 0.75,
             cursor_radius: 0.9,
             cursor_force: 5.,

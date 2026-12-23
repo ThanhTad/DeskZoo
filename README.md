@@ -10,7 +10,13 @@ DeskZoo is a desktop pet overlay for Windows and Linux (X11). Animals roam your 
 
 It is a fork of [Khoai Fish](https://github.com/khoai-tay-lab/khoai-fish) and is released under the [MIT license](LICENSE).
 
-<p align="center"><img src="docs/settings.png" width="720" alt="DeskZoo settings window"></p>
+<p align="center"><img src="docs/demo.gif" width="640" alt="Cat, dog and rabbit wandering over a desktop, one being picked up and carried"></p>
+<p align="center"><sub>Rendered from the app's own simulation and sprites on a mock desktop. Pets rest, wander, and can be picked up and dropped.</sub></p>
+
+## Settings
+
+<p align="center"><img src="docs/ui-pets.png" width="720" alt="Pets page with a live preview"></p>
+<p align="center"><img src="docs/ui-actions.png" width="720" alt="Editing a pet's actions"></p>
 
 ## Features
 

@@ -2663,3 +2663,46 @@ fn clicks_and_holds_take_priority_over_other_events() {
         "the reaction wears off"
     );
 }
+
+/// Pets wander independently. With flocking forces they used to end up in one
+/// clump: a pet had another within 60 px more than half the time, against about
+/// 18% for pets placed at random.
+#[test]
+fn walkers_do_not_clump_together() {
+    let mut app: crate::core::config::AppConfig = Default::default();
+    app.species.truncate(1);
+    app.species[0].archetype = BehaviorArchetype::Walker;
+    app.species[0].count = 5;
+    let (config, species, counts) = app.runtime();
+    let bounds = Rect {
+        x: 0,
+        y: 0,
+        w: 640,
+        h: 360,
+    };
+    let mut world =
+        World::new_with_counts(config, species, &counts, "/Desktop".into(), bounds).unwrap();
+    let (mut samples, mut close) = (0_u32, 0_u32);
+    for step in 0..9000 {
+        world.step(1.0 / 30.0, 12, (-10_000.0, -10_000.0));
+        if step % 30 == 0 && step > 300 {
+            for a in 0..world.fish.len() {
+                let nearest = (0..world.fish.len())
+                    .filter(|b| *b != a)
+                    .map(|b| {
+                        (world.fish[a].screen_x - world.fish[b].screen_x)
+                            .hypot(world.fish[a].screen_y - world.fish[b].screen_y)
+                    })
+                    .fold(f32::MAX, f32::min);
+                samples += 1;
+                close += u32::from(nearest < 60.0);
+            }
+        }
+    }
+    let share = close as f32 / samples as f32;
+    assert!(
+        share < 0.35,
+        "pets clump together: {:.0}% of the time",
+        share * 100.0
+    );
+}

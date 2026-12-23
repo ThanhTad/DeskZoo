@@ -9,6 +9,14 @@
 
 DeskZoo là bản fork của [Khoai Fish](https://github.com/khoai-tay-lab/khoai-fish), giấy phép [MIT](LICENSE). App viết bằng Rust, chạy dưới dạng lớp phủ trong suốt. Cài mới sẽ **chưa có con nào**, bạn tự thêm.
 
+<p align="center"><img src="docs/demo.gif" width="640" alt="Mèo, chó và thỏ đi lại trên desktop, một con bị nhấc lên và mang đi"></p>
+<p align="center"><sub>Dựng từ chính bộ mô phỏng và hình thú của app, trên một desktop giả. Thú nghỉ, đi lại, và có thể bị nhấc lên rồi thả xuống.</sub></p>
+
+## Cửa sổ cài đặt
+
+<p align="center"><img src="docs/ui-pets.png" width="720" alt="Trang Thú có xem trước trực tiếp"></p>
+<p align="center"><img src="docs/ui-actions.png" width="720" alt="Chỉnh hành động của thú"></p>
+
 ## Tính năng
 
 - Thêm thú từ một ảnh PNG, mỗi hàng là một hành động (**hình ảnh hiện chỉ hiển thị trên Windows**).
