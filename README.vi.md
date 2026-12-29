@@ -19,6 +19,7 @@ DeskZoo là bản fork của [Khoai Fish](https://github.com/khoai-tay-lab/khoai
 
 ## Tính năng
 
+- **Sáu thú có sẵn:** mèo, chó, thỏ, cáo, heo và hamster, thêm bằng một cú bấm từ thư viện thú.
 - Thêm thú từ một ảnh PNG, mỗi hàng là một hành động (**hình ảnh hiện chỉ hiển thị trên Windows**).
 - Sửa hành động, tốc độ khung, chiều cao hiển thị ngay trong cửa sổ cài đặt.
 - Phản ứng với chuột và thức ăn, sống theo folder và cửa sổ đang mở.

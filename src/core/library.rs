@@ -161,7 +161,212 @@ const CAT_PALETTE: [(u8, [u8; 3]); 6] = [
     (b'p', [232, 122, 138]),
 ];
 
-static BUILTINS: [Builtin; 3] = [
+const FOX_FRAMES: [[&str; 12]; 4] = [
+    [
+        ".ooo......o...o.",
+        "owwo......ofofo.",
+        "owfo......offfo.",
+        "offo......ofefeo",
+        ".ofoo.....offwpo",
+        ".ofooooooooffwo.",
+        "..offffffffffo..",
+        "..offffffffffo..",
+        "..offffffffwwo..",
+        "..osoosooosooso.",
+        "..oso.oso.ososo.",
+        "..oo..oo..oo.oo.",
+    ],
+    [
+        ".ooo......o...o.",
+        "owwo......ofofo.",
+        "owfo......offfo.",
+        "offo......ofefeo",
+        ".ofoo.....offwpo",
+        ".ofooooooooffwo.",
+        "..offffffffffo..",
+        "..offffffffffo..",
+        "..offffffffwwo..",
+        "...ososo..ososo.",
+        "..oso.oso.ososo.",
+        "..oo...oooo..oo.",
+    ],
+    [
+        "........o...o...",
+        "........ofofo...",
+        "........offfo...",
+        "........ofefeo..",
+        "........offwpo..",
+        ".......offfwo...",
+        "......offfwwo...",
+        ".....offffwwo...",
+        ".....offfofofo..",
+        "..oo.offfofofo..",
+        ".offooffoofofo..",
+        "..oooooooooooo..",
+    ],
+    [
+        "............www.",
+        "..............w.",
+        ".............w..",
+        "............www.",
+        "................",
+        ".........o...o..",
+        "....oooooofofo..",
+        "..oofffffoffffo.",
+        ".offfffffofoofo.",
+        ".offfffffoffwpo.",
+        "ofoooooooofffo..",
+        ".ooooooooooooo..",
+    ],
+];
+
+const FOX_PALETTE: [(u8, [u8; 3]); 6] = [
+    (b'o', [60, 30, 20]),
+    (b'f', [224, 108, 42]),
+    (b's', [50, 34, 30]),
+    (b'w', [250, 244, 236]),
+    (b'e', [30, 30, 30]),
+    (b'p', [30, 24, 24]),
+];
+
+const PIG_FRAMES: [[&str; 12]; 4] = [
+    [
+        "................",
+        "................",
+        "....ooooooooo...",
+        ".oooffffffssfo..",
+        "o.offfffffffffo.",
+        ".offffffffffefpo",
+        ".offffffffffffno",
+        "..offfffffffffoo",
+        "..owowwwwwofoo..",
+        "...o.ooooo.o....",
+        "...o.o...o.o....",
+        "...o.o...o.o....",
+    ],
+    [
+        "................",
+        "................",
+        "....ooooooooo...",
+        ".oooffffffssfo..",
+        "o.offfffffffffo.",
+        ".offffffffffefpo",
+        ".offffffffffffno",
+        "..offfffffffffoo",
+        "..oowwwwwooofo..",
+        "....oofoo...o...",
+        "....o.o.o...o...",
+        "....o.o.o...o...",
+    ],
+    [
+        "................",
+        "......oooo......",
+        "......osffo.....",
+        "......offefo....",
+        "....ooffffpn....",
+        "...offfffffo....",
+        "..offfffffo.....",
+        "..offfwwffo.....",
+        "o.offfwwffo.....",
+        "o.offfwwffo.....",
+        ".o.oofwwoo......",
+        ".....ooo........",
+    ],
+    [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        "......ooo.oo....",
+        ".ooooofffofsoo..",
+        "ooffffffffffffo.",
+        "oofffffffffffepn",
+        ".offffffffffffoo",
+        "..oooooooooooo..",
+        "................",
+    ],
+];
+
+const PIG_PALETTE: [(u8, [u8; 3]); 7] = [
+    (b'o', [120, 50, 70]),
+    (b'f', [247, 168, 184]),
+    (b's', [214, 120, 146]),
+    (b'w', [252, 214, 222]),
+    (b'e', [30, 20, 30]),
+    (b'n', [120, 40, 70]),
+    (b'p', [236, 140, 160]),
+];
+
+const HAMSTER_FRAMES: [[&str; 12]; 4] = [
+    [
+        "................",
+        "..........o.....",
+        ".......o.oo.oo..",
+        "...oooofoffofo..",
+        "..osssssssfffo..",
+        ".offffffffffefo.",
+        ".offffffffffffo.",
+        "..offffffffwoo..",
+        "...offfffffo....",
+        "..owowooowoo....",
+        "...o.o...o.o....",
+        "...o.o...o.o....",
+    ],
+    [
+        "................",
+        "..........o.....",
+        ".......o.oo.oo..",
+        "...oooofoffofo..",
+        "..osssssssfffo..",
+        ".offffffffffefo.",
+        ".offffffffffffo.",
+        "..offffffffwoo..",
+        "...offfffffo....",
+        "..oowowowooo....",
+        "....o.o.o...o...",
+        "....o.o.o...o...",
+    ],
+    [
+        "................",
+        "......ooooo.....",
+        "......offfo.....",
+        "......offefo....",
+        "....oofffffo....",
+        "...offffwwo.....",
+        "...offffffo.....",
+        "..offffwwffo....",
+        "...offfwwfo.....",
+        "...offfwwfo.....",
+        "....ooooooo.....",
+        "................",
+    ],
+    [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        ".........oo.oo..",
+        "....oooooffofo..",
+        ".ooosssssssfffo.",
+        ".offfffffffffeo.",
+        ".oofffffffffwfo.",
+        "...ooooooooooo..",
+        "................",
+    ],
+];
+
+const HAMSTER_PALETTE: [(u8, [u8; 3]); 6] = [
+    (b'o', [96, 64, 36]),
+    (b'f', [232, 190, 120]),
+    (b's', [206, 156, 90]),
+    (b'w', [252, 242, 224]),
+    (b'e', [30, 20, 20]),
+    (b'p', [236, 130, 130]),
+];
+
+static BUILTINS: [Builtin; 6] = [
     Builtin {
         folder: "cat",
         english: "Cat",
@@ -182,6 +387,27 @@ static BUILTINS: [Builtin; 3] = [
         vietnamese: "Thỏ",
         frames: Some(&RABBIT_FRAMES),
         palette: &RABBIT_PALETTE,
+    },
+    Builtin {
+        folder: "fox",
+        english: "Fox",
+        vietnamese: "Cáo",
+        frames: Some(&FOX_FRAMES),
+        palette: &FOX_PALETTE,
+    },
+    Builtin {
+        folder: "pig",
+        english: "Pig",
+        vietnamese: "Heo",
+        frames: Some(&PIG_FRAMES),
+        palette: &PIG_PALETTE,
+    },
+    Builtin {
+        folder: "hamster",
+        english: "Hamster",
+        vietnamese: "Hamster",
+        frames: Some(&HAMSTER_FRAMES),
+        palette: &HAMSTER_PALETTE,
     },
 ];
 
@@ -299,7 +525,13 @@ mod tests {
                 );
             }
         }
-        for animal in [&DOG_FRAMES, &RABBIT_FRAMES] {
+        for animal in [
+            &DOG_FRAMES,
+            &RABBIT_FRAMES,
+            &FOX_FRAMES,
+            &PIG_FRAMES,
+            &HAMSTER_FRAMES,
+        ] {
             assert!(animal
                 .iter()
                 .all(|f| f.len() == 12 && f.iter().all(|r| r.len() == 16)));

@@ -1702,7 +1702,7 @@ impl FishUi {
         let text = |v: &'static str, e: &'static str| if vi { v } else { e };
         let (mut library, mut png, mut characters) = (None, false, false);
         ui.vertical_centered(|ui| {
-            ui.add_space((ui.available_height() * 0.16).max(8.0));
+            ui.add_space((ui.available_height() * 0.06).max(8.0));
             ui.heading(text("Chọn bạn đồng hành đầu tiên", "Pick your first pet"));
             ui.label(text(
                 "Thêm bằng một cú bấm. Đổi hoặc thêm con khác sau cũng được.",
@@ -1711,32 +1711,35 @@ impl FishUi {
             ui.add_space(16.0);
             let animals = deskzoo::core::library::all();
             let card = 140.0;
-            ui.horizontal(|ui| {
-                let total = animals.len() as f32 * (card + 14.0);
-                ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
-                for (index, animal) in animals.iter().enumerate() {
-                    ui.group(|ui| {
-                        ui.set_width(card);
-                        ui.vertical_centered(|ui| {
-                            let size = 6.0;
-                            let (rect, _) = ui.allocate_exact_size(
-                                egui::vec2(16.0 * size, 12.0 * size),
-                                egui::Sense::hover(),
-                            );
-                            ui.painter().rect_filled(
-                                rect.expand(6.0),
-                                8.0,
-                                ui.visuals().faint_bg_color,
-                            );
-                            paint_library_frame(ui.painter(), rect.min, animal, 0, size);
-                            ui.label(animal.name(vi));
-                            if ui.button(text("Thêm", "Add")).clicked() {
-                                library = Some(index);
-                            }
+            for (row, chunk) in animals.chunks(3).enumerate() {
+                ui.horizontal(|ui| {
+                    let total = chunk.len() as f32 * (card + 14.0);
+                    ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
+                    for (offset, animal) in chunk.iter().enumerate() {
+                        let index = row * 3 + offset;
+                        ui.group(|ui| {
+                            ui.set_width(card);
+                            ui.vertical_centered(|ui| {
+                                let size = 6.0;
+                                let (rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(16.0 * size, 12.0 * size),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().rect_filled(
+                                    rect.expand(6.0),
+                                    8.0,
+                                    ui.visuals().faint_bg_color,
+                                );
+                                paint_library_frame(ui.painter(), rect.min, animal, 0, size);
+                                ui.label(animal.name(vi));
+                                if ui.button(text("Thêm", "Add")).clicked() {
+                                    library = Some(index);
+                                }
+                            });
                         });
-                    });
-                }
-            });
+                    }
+                });
+            }
             ui.add_space(18.0);
             ui.weak(text("Hoặc", "Or"));
             if ui

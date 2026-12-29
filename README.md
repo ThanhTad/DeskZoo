@@ -20,6 +20,7 @@ It is a fork of [Khoai Fish](https://github.com/khoai-tay-lab/khoai-fish) and is
 
 ## Features
 
+- **Six pets built in.** Cat, dog, rabbit, fox, pig and hamster, each added with one click from the pet library.
 - **Bring your own sprites.** Add a pet from a PNG sheet where each row is one action. Image pets are drawn on Windows only for now.
 - **Edit actions in the app.** Change speed, duration, frequency and triggers, add a new action from a one-row PNG, and set the on-screen height.
 - **Reacts to its surroundings.** Pets respond to the cursor and to food you drop, and interact with open folders and windows.
